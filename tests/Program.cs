@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 if (args.Length > 0 && args[0] == "--child")
@@ -146,6 +147,95 @@ Test("Start waits for an in-progress Stop and failed starts can recover", () =>
     var retry = new StreamEngine(_ => new FakeSession(null) { StartResult = ++attempts > 1 });
     Check(!retry.Start(new AppSettings(), default) && retry.Start(new AppSettings(), default), "failed start blocked retry");
     retry.Stop();
+});
+
+Test("Windows display notification parses on and off and ignores dimming", () =>
+{
+    const int powerBroadcast = 0x0218;
+    IntPtr settingChange = (IntPtr)0x8013;
+    IntPtr payload = Marshal.AllocHGlobal(24);
+    try
+    {
+        Marshal.StructureToPtr(new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5"), payload, false);
+        Marshal.WriteInt32(payload, 16, 4);
+        Marshal.WriteInt32(payload, 20, 0);
+        Check(DisplayPowerNotifications.TryGetDisplayOff(powerBroadcast, settingChange, payload, out bool off) && off, "off ignored");
+        Marshal.WriteInt32(payload, 20, 1);
+        Check(DisplayPowerNotifications.TryGetDisplayOff(powerBroadcast, settingChange, payload, out off) && !off, "on ignored");
+        Marshal.WriteInt32(payload, 20, 2);
+        Check(!DisplayPowerNotifications.TryGetDisplayOff(powerBroadcast, settingChange, payload, out _), "dimming treated as a power transition");
+        Marshal.WriteInt32(payload, 20, 0);
+        Marshal.WriteInt32(payload, 16, 1);
+        Check(!DisplayPowerNotifications.TryGetDisplayOff(powerBroadcast, settingChange, payload, out _), "invalid DWORD length accepted");
+    }
+    finally { Marshal.FreeHGlobal(payload); }
+});
+
+Test("display timeout pauses an opted-in run and resumes its original monitor and settings", () =>
+{
+    var first = new FakeSession("tablet");
+    var next = new FakeSession(null);
+    int starts = 0;
+    var engine = new StreamEngine(_ => ++starts == 1 ? first : next);
+    var statuses = new List<string>();
+    engine.Status += statuses.Add;
+    var settings = new AppSettings { PauseAtDisplayTimeout = true, Fps = 30, AutoOpenTabletApp = false };
+    var monitor = new MonitorTarget("virtual", new System.Drawing.Rectangle(1920, 0, 1280, 800));
+    Check(engine.Start(settings, monitor), "initial start failed");
+    settings.Fps = 60;
+    settings.PauseAtDisplayTimeout = false;
+
+    Check(engine.ObserveDisplayPower(true), "off ignored");
+    engine.ApplyDisplayPower();
+    Check(first.Stops == 1 && engine.HasActiveRun && statuses.Last().StartsWith("Paused"), "active stream did not pause");
+    Check(!engine.ObserveDisplayPower(true) && !engine.Start(settings, default), "duplicate off or start was accepted");
+    engine.ObserveDisplayPower(false);
+    engine.ObserveDisplayPower(true);
+    engine.ApplyDisplayPower();
+    Check(starts == 1, "a queued wake restarted the stream after the display went off again");
+    Check(engine.ObserveDisplayPower(false), "wake ignored");
+    engine.ApplyDisplayPower();
+    engine.ApplyDisplayPower();
+    Check(starts == 2 && next.StartedMonitor.DeviceName == monitor.DeviceName && next.StartedMonitor.Bounds == monitor.Bounds, "resume changed monitor or restarted twice");
+    Check(next.StartedSettings.Fps == 30 && !next.StartedSettings.AutoOpenTabletApp, "resume changed the running settings");
+    engine.Stop();
+});
+
+Test("display power leaves opt-out streams alone and Stop cancels a queued resume", () =>
+{
+    var session = new FakeSession(null);
+    int creations = 0;
+    var engine = new StreamEngine(_ => { creations++; return session; });
+    engine.ObserveDisplayPower(true);
+    engine.ApplyDisplayPower();
+    Check(creations == 0, "display power started an idle stream");
+    Check(engine.Start(new AppSettings(), default), "default stream did not start with display off");
+    engine.ApplyDisplayPower();
+    Check(creations == 1 && session.Stops == 0, "default stream paused");
+    engine.Stop();
+
+    var settings = new AppSettings { PauseAtDisplayTimeout = true };
+    Check(engine.Start(settings, default) && creations == 1, "starting with the display off opened a session");
+    engine.ObserveDisplayPower(false);
+    engine.Stop();
+    engine.ApplyDisplayPower();
+    Check(!engine.HasActiveRun && creations == 1, "wake restarted a manually stopped run");
+});
+
+Test("failed display wake releases the run and allows a manual restart", () =>
+{
+    int creations = 0;
+    var engine = new StreamEngine(_ => new FakeSession(null) { StartResult = ++creations > 1 });
+    var statuses = new List<string>();
+    engine.Status += statuses.Add;
+    var settings = new AppSettings { PauseAtDisplayTimeout = true };
+    engine.ObserveDisplayPower(true);
+    Check(engine.Start(settings, default), "could not queue the run");
+    engine.ObserveDisplayPower(false);
+    engine.ApplyDisplayPower();
+    Check(!engine.HasActiveRun && statuses.Last().Contains("Press Start"), "failed resume kept the run active");
+    Check(engine.Start(settings, default), "failed resume blocked manual restart");
+    engine.Stop();
 });
 
 byte[] Chunk(string tag, byte[] payload)
@@ -647,7 +737,14 @@ sealed class FakeSession(string serial) : IStreamSession
     public bool StartResult = true, ClosedTablet;
     public int Stops, DisplayChanges, ShutdownPreparations;
     public ManualResetEventSlim StopEntered, StopRelease;
-    public bool Start(AppSettings settings, MonitorTarget screen) => StartResult;
+    public AppSettings StartedSettings;
+    public MonitorTarget StartedMonitor;
+    public bool Start(AppSettings settings, MonitorTarget screen)
+    {
+        StartedSettings = settings;
+        StartedMonitor = screen;
+        return StartResult;
+    }
     public void Stop() { Stops++; StopEntered?.Set(); StopRelease?.Wait(3000); }
     public void Emit(string message) => Log?.Invoke(message);
     public void SayGoodbye() { }

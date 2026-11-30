@@ -39,6 +39,7 @@ class AppSettings
     public bool AutoOpenTabletApp = true; // open the app on the tablet by itself when the tablet is plugged in
     public bool TouchScreenInput = true;  // true = real touchscreen input (swipe to scroll, pinch...), false = mouse only
     public bool CloseTabletOnStop = false; // close the tablet app when you press Stop or exit the program
+    public bool PauseAtDisplayTimeout = false;
 
     // ------------------------------------------------------------------
     // Where the settings file lives
@@ -103,6 +104,7 @@ class AppSettings
                 else if (name == "AutoOpenTabletApp" && bool.TryParse(value, out flag)) s.AutoOpenTabletApp = flag;
                 else if (name == "TouchScreenInput" && bool.TryParse(value, out flag)) s.TouchScreenInput = flag;
                 else if (name == "CloseTabletOnStop" && bool.TryParse(value, out flag)) s.CloseTabletOnStop = flag;
+                else if (name == "PauseAtDisplayTimeout" && bool.TryParse(value, out flag)) s.PauseAtDisplayTimeout = flag;
             }
         }
         catch
@@ -139,7 +141,8 @@ class AppSettings
                 "CloseToTray=" + CloseToTray,
                 "AutoOpenTabletApp=" + AutoOpenTabletApp,
                 "TouchScreenInput=" + TouchScreenInput,
-                "CloseTabletOnStop=" + CloseTabletOnStop
+                "CloseTabletOnStop=" + CloseTabletOnStop,
+                "PauseAtDisplayTimeout=" + PauseAtDisplayTimeout
             };
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath())); // make the folder if it is not there yet
             File.WriteAllLines(FilePath(), lines);

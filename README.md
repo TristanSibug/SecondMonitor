@@ -289,7 +289,7 @@ Neither contains .NET, so they are small but need the .NET 10 Desktop Runtime on
 1. Run `build-exe.bat` to build the PC app into `app\`.
 2. Copy the existing tablet APK to `installer\SecondMonitor.apk`.
 3. Install [Inno Setup 7](https://jrsoftware.org/isinfo.php), then run `build-installer.bat`.
-4. The result is `installer\output\SecondMonitorSetup-1.5.exe`.
+4. The result is `installer\output\SecondMonitorSetup-<version>.exe`.
 
 The build script searches the standard Inno Setup 7 installation folders and PATH.
 For a custom or portable compiler location, set `ISCC` to the full path of `ISCC.exe` first.

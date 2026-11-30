@@ -47,6 +47,8 @@ class MainForm : Form
     CheckBox autoOpenCheck;       // tick box: open the tablet app automatically
     CheckBox touchCheck;          // tick box: real touchscreen input (swipe to scroll)
     CheckBox closeTabletCheck;    // tick box: close the tablet app when streaming stops
+    CheckBox pauseAtDisplayTimeoutCheck;
+    readonly ToolTip optionHelp = new ToolTip();
     CheckBox runWithWindowsCheck; // tick box: run when Windows starts
     CheckBox autoStartCheck;      // tick box: start streaming when the program opens
     CheckBox startInTrayCheck;    // tick box: start hidden in the tray
@@ -88,6 +90,7 @@ class MainForm : Form
     System.Windows.Forms.Timer showTimer;  // checks that flag a few times a second
     EventHandler displayChangedHandler;
     Microsoft.Win32.SessionEndingEventHandler sessionEndingHandler; // told when Windows shuts down / logs off
+    IntPtr displayPowerRegistration;
 
     // The encoder choices. Both lists are in the SAME order:
     // item 0 of the names goes with item 0 of the codes, and so on.
@@ -263,10 +266,15 @@ class MainForm : Form
         startInTrayCheck = AddCheck("Start hidden in the tray", 282, 316);
         closeToTrayCheck = AddCheck("Keep running in tray when closed", 282, 342);
         touchCheck = AddCheck("Real touchscreen input (swipe)", 282, 368);
+        pauseAtDisplayTimeoutCheck = AddCheck("Pause at Windows display timeout", 282, 394);
+        const string pauseHelp = "Pauses streaming when Windows turns off its display.\n" +
+            "The tablet follows its own screen timeout. Streaming resumes when the Windows display wakes.";
+        pauseAtDisplayTimeoutCheck.AccessibleDescription = pauseHelp;
+        optionHelp.SetToolTip(pauseAtDisplayTimeoutCheck, pauseHelp);
 
         checkSetupButton = new Button();
         checkSetupButton.Text = "Check setup";
-        checkSetupButton.SetBounds(282, 394, 130, 26);
+        checkSetupButton.SetBounds(418, 430, 126, 32);
         checkSetupButton.Click += OnCheckSetupClicked;
         Controls.Add(checkSetupButton);
 
@@ -675,6 +683,7 @@ class MainForm : Form
         autoOpenCheck.Checked = settings.AutoOpenTabletApp;
         touchCheck.Checked = settings.TouchScreenInput;
         closeTabletCheck.Checked = settings.CloseTabletOnStop;
+        pauseAtDisplayTimeoutCheck.Checked = settings.PauseAtDisplayTimeout;
         autoStartCheck.Checked = settings.AutoStartStreaming;
         startInTrayCheck.Checked = settings.StartInTray;
         closeToTrayCheck.Checked = settings.CloseToTray;
@@ -718,6 +727,7 @@ class MainForm : Form
         settings.AutoOpenTabletApp = autoOpenCheck.Checked;
         settings.TouchScreenInput = touchCheck.Checked;
         settings.CloseTabletOnStop = closeTabletCheck.Checked;
+        settings.PauseAtDisplayTimeout = pauseAtDisplayTimeoutCheck.Checked;
         settings.AutoStartStreaming = autoStartCheck.Checked;
         settings.StartInTray = startInTrayCheck.Checked;
         settings.CloseToTray = closeToTrayCheck.Checked;
@@ -745,6 +755,7 @@ class MainForm : Form
         autoOpenCheck.Enabled = !isRunning;
         touchCheck.Enabled = !isRunning;
         closeTabletCheck.Enabled = !isRunning;
+        pauseAtDisplayTimeoutCheck.Enabled = !isRunning;
         autoStartCheck.Enabled = !isRunning;
         startInTrayCheck.Enabled = !isRunning;
         closeToTrayCheck.Enabled = !isRunning;
@@ -867,17 +878,15 @@ class MainForm : Form
         UpdateMonitorControls();
         UpdateResolutionControls();
         statusLabel.Text = "Status: Stopping...";
-        bool stopped = false;
         try
         {
             await Task.Run(() => StopStreaming(closeTablet));
-            stopped = true;
         }
         catch (Exception ex) { if (!IsDisposed) AppendLog("Stop failed: " + ex.Message); }
         finally
         {
             stopping = false;
-            if (!IsDisposed) SetRunning(stopped ? false : isRunningNow);
+            if (!IsDisposed) SetRunning(engine.HasActiveRun);
         }
     }
 
@@ -911,7 +920,6 @@ class MainForm : Form
         string identity = selected.Identity;
         bool connecting = !selected.Attached;
         bool closeTablet = closeTabletCheck.Checked;
-        bool stopped = false;
         bool changed = false;
         ReadControlsIntoSettings();
         settings.Save(); // Persist the chosen target even if the app exits while detached.
@@ -923,7 +931,7 @@ class MainForm : Form
             string message = await Task.Run(() =>
             {
                 var connection = new MonitorConnection(monitorConfiguration);
-                changed = connection.Toggle(name, () => { StopStreaming(closeTablet); stopped = true; }, out string detail, displayChanges.Token);
+                changed = connection.Toggle(name, () => StopStreaming(closeTablet), out string detail, displayChanges.Token);
                 return detail;
             });
             if (!IsDisposed) AppendLog(message);
@@ -953,10 +961,25 @@ class MainForm : Form
             changingMonitor = false;
             if (!IsDisposed)
             {
-                SetRunning(stopped ? false : isRunningNow);
+                SetRunning(engine.HasActiveRun);
                 RefreshMonitors();
             }
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        displayPowerRegistration = DisplayPowerNotifications.Register(Handle);
+        if (displayPowerRegistration == IntPtr.Zero)
+            RunOnUi(() => AppendLog("Windows display power notifications are unavailable."));
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        DisplayPowerNotifications.Unregister(displayPowerRegistration);
+        displayPowerRegistration = IntPtr.Zero;
+        base.OnHandleDestroyed(e);
     }
 
     protected override void WndProc(ref Message message)
@@ -964,7 +987,26 @@ class MainForm : Form
         // Latch shutdown before WinForms raises closing events. This also works
         // while hidden in the tray and covers both shutdown and user logoff.
         ShutdownGuard.ObserveWindowMessage(message.Msg, message.WParam);
+        if (DisplayPowerNotifications.TryGetDisplayOff(message.Msg, message.WParam, message.LParam, out bool displayOff))
+        {
+            if (!displayChanges.IsCancellationRequested && engine.ObserveDisplayPower(displayOff))
+                ApplyDisplayPowerAsync();
+            message.Result = (IntPtr)1;
+            return;
+        }
         base.WndProc(ref message);
+    }
+
+    async void ApplyDisplayPowerAsync()
+    {
+        try { await Task.Run(engine.ApplyDisplayPower, displayChanges.Token); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!IsDisposed) AppendLog("Display power change failed: " + ex.Message); }
+        finally
+        {
+            if (!IsDisposed && !displayChanges.IsCancellationRequested && !stopping && !changingMonitor && isRunningNow && !engine.HasActiveRun)
+                SetRunning(false);
+        }
     }
 
     void OnFormClosing(object sender, FormClosingEventArgs e)
@@ -1006,6 +1048,7 @@ class MainForm : Form
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= displayChangedHandler;
         showTimer.Stop();
         showTimer.Dispose();
+        optionHelp.Dispose();
 
         trayIcon.Visible = false;
         trayIcon.Dispose();

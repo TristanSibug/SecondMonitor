@@ -25,7 +25,7 @@
 #endif
 
 #define MyAppName "Second Monitor"
-#define MyAppVersion "1.5"
+#define MyAppVersion "1.5.2"
 #define MyAppExe "SecondMonitor.exe"
 
 [Setup]
@@ -34,6 +34,7 @@
 AppId={{6339C09A-FFE5-482E-A88B-221A0261D3FA}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+VersionInfoVersion={#MyAppVersion}
 DefaultDirName={autopf}\{#MyAppName}
 DisableProgramGroupPage=yes
 ; Program Files and the driver need administrator rights

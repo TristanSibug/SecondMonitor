@@ -11,6 +11,7 @@
     <Compile Include="../pc/DisplayTopology.cs" Link="DisplayTopology.cs" />
     <Compile Include="../pc/MonitorConnection.cs" Link="MonitorConnection.cs" />
     <Compile Include="../pc/DisplayModes.cs" Link="DisplayModes.cs" />
+    <Compile Include="../pc/DisplayPowerNotifications.cs" Link="DisplayPowerNotifications.cs" />
     <Compile Include="../pc/TouchMessage.cs" Link="TouchMessage.cs" />
     <Compile Include="../pc/UsbRecovery.cs" Link="UsbRecovery.cs" />
     <Compile Include="../pc/CommandRunner.cs" Link="CommandRunner.cs" />

@@ -38,10 +38,10 @@ jobs:
       - name: Download the released tablet app
         shell: pwsh
         run: |
-          # The Windows installer bundles the unchanged v1.5 tablet app.
+          # Reuse the Android APK published with v1.5.1 for this Windows update.
           $apk = 'installer/SecondMonitor.apk'
-          Invoke-WebRequest -Uri 'https://github.com/TristanSibug/SecondMonitor/releases/download/v1.5.0/SecondMonitor.apk' -OutFile $apk
-          if ((Get-FileHash -Path $apk -Algorithm SHA256).Hash -ne '32236cb3ad7a05fd6bb2bdc9a475095882bdd88b0856494c6beabd080cb051c2') {
+          Invoke-WebRequest -Uri 'https://github.com/TristanSibug/SecondMonitor/releases/download/v1.5.1/SecondMonitor.apk' -OutFile $apk
+          if ((Get-FileHash -Path $apk -Algorithm SHA256).Hash -ne 'bf286feade89a42f93c2d945ef6ba0c30159a546e5cc8120e0d09b859b38372d') {
             throw 'The released tablet APK failed SHA-256 verification.'
           }
 
