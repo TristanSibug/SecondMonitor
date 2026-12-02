@@ -32,7 +32,7 @@ Use an Android tablet as a real **extended display** for a Windows PC over a **U
 The PC streams H.264 video to the tablet, and the tablet works as a real **touchscreen** (swipe to scroll, pinch, multi-finger).
 No account, no subscription, no expiry.
 
-<p align="center"><img src="UI.png" width="480"></p>
+<p align="center"><img src="UI.png" width="480" alt="Second Monitor v1.5.3 for Windows while streaming to a connected tablet"></p>
 
 ## How it works
 
