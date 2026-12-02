@@ -1,0 +1,48 @@
+name: Sync website downloads
+
+on:
+  release:
+    types: [published]
+  schedule:
+    # Also covers releases published by automation and assets uploaded afterward.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sync-website-downloads.yml
+      - .github/scripts/sync-website-downloads.py
+
+concurrency:
+  group: sync-website-downloads
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+
+      - name: Check the latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/website-release.json"
+          python3 .github/scripts/sync-website-downloads.py "$RUNNER_TEMP/website-release.json"
+
+      - name: Push updated download links
+        run: |
+          page=website/public/downloads/index.html
+          if git diff --quiet -- "$page"; then
+            exit 0
+          fi
+          git add -- "$page"
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'Sync website downloads with the latest release'
+          git push origin HEAD:main
