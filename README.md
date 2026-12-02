@@ -105,9 +105,10 @@ On the tablet:
 
 ## Install
 
-**Updating from an older version:** right-click the Second Monitor icon in the
-system tray and select **Exit** before updating. Closing the window may leave
-the old version running.
+Right-click the Second Monitor icon in the system tray. When a newer Windows
+release is available, select **New update available** to open its download page.
+Select **Exit** before running the installer or launching the new portable EXE.
+The title bar shows the version you are running.
 
 The tablet APK is unchanged in v1.5. If it is already installed on your tablet,
 you do not need to reinstall it.
@@ -136,14 +137,14 @@ or a dependency installation fails, Setup lists what needs to be installed manua
 ### Portable / manual installation
 
 1. Install the PC dependencies listed under [What you need](#what-you-need).
-2. Download `SecondMonitor.exe` and `SecondMonitor.apk` from [Releases](../../releases).
+2. Download the portable `SecondMonitor-<version>.exe` and tablet
+   `SecondMonitor-<android-version>.apk` from [Releases](../../releases).
 3. Install the APK on the tablet, allowing installs from unknown sources if needed.
 4. Connect the USB cable and accept the USB debugging prompt. `adb devices` should list the tablet as `device`.
 
 ## Use
 
-1. Open **Second Monitor** from the Windows Start menu or run
-   `SecondMonitor.exe` from your portable folder.
+1. Open **Second Monitor** from the Windows Start menu or run the EXE from your portable folder.
 2. Select your secondary monitor, an encoder and your other options.
 3. If the monitor is disconnected, press **Connect monitor**. Its saved layout
    is restored, and streaming starts automatically once Windows makes it ready.
@@ -281,7 +282,8 @@ build-single-file.bat   builds ONE exe; needs an internet connection for NuGet
 ```
 
 `build-exe.bat` creates `app\SecondMonitor.exe` plus a few small files next to it (keep them
-together, for example in a zip). `build-single-file.bat` creates one `app-single\SecondMonitor.exe`.
+together, for example in a zip). `build-single-file.bat` creates a
+versioned `SecondMonitor-<version>.exe` in `app-single`.
 Neither contains .NET, so they are small but need the .NET 10 Desktop Runtime on the PC.
 
 **Windows setup executable** (Inno Setup 7, 64-bit edition recommended):
@@ -298,6 +300,7 @@ End users do not need Inno Setup installed.
 
 **Tablet app:** open the Android project in Android Studio (Java, minSdk 21, package
 `com.example.secondmonitor`) and use **Build > Generate App Bundles or APKs > Build APK(s)**.
+The APK filename includes the Android version. Debug builds also include `-debug`.
 
 ## Known limitations
 

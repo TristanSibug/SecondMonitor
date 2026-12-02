@@ -32,6 +32,17 @@ android {
     }
 }
 
+androidComponents {
+    onVariants { variant ->
+        val suffix = if (variant.buildType == "release") "" else "-${variant.name}"
+        variant.outputs.single().let { output ->
+            output.outputFileName.set(output.versionName.map { version ->
+                "SecondMonitor-$version$suffix.apk"
+            })
+        }
+    }
+}
+
 /*dependencies {
     implementation(libs.activity.ktx)
     implementation(libs.appcompat)

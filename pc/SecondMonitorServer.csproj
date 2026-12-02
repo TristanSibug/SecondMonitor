@@ -25,4 +25,10 @@
     <EmbeddedResource Include="icon.ico" LogicalName="icon.ico" />
   </ItemGroup>
 
+  <Target Name="VersionPortableExecutable" AfterTargets="Publish" Condition="'$(PublishSingleFile)' == 'true'">
+    <Move SourceFiles="$(PublishDir)$(AssemblyName).exe"
+          DestinationFiles="$(PublishDir)$(AssemblyName)-$(Version).exe" />
+    <Message Importance="high" Text="Portable executable: $(PublishDir)$(AssemblyName)-$(Version).exe" />
+  </Target>
+
 </Project>

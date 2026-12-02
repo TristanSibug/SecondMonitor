@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 if (args.Length > 0 && args[0] == "--child")
 {
@@ -35,6 +36,39 @@ void Throws<T>(Action action) where T : Exception
     try { action(); } catch (T) { return; }
     throw new Exception("Expected " + typeof(T).Name);
 }
+
+Test("update check chooses the highest newer stable Windows release", () =>
+{
+    using var releases = JsonDocument.Parse("""
+        [
+          {"tag_name":"v2.0.0","draft":false,"prerelease":true,"assets":[{"name":"SecondMonitor-2.0.0.exe"}]},
+          {"tag_name":"v1.10.0","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitor-1.10.0.exe"}],"html_url":"https://example.com"},
+          {"tag_name":"v1.9.0","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitor.exe"}]},
+          {"tag_name":"v1.11.0","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitor-1.1.apk"}]},
+          {"tag_name":"v1.12.0","draft":true,"prerelease":false,"assets":[{"name":"SecondMonitorSetup-1.12.0.exe"}]},
+          {"tag_name":"v1.13.0","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitorSetup-1.5.2.exe"}]},
+          {"tag_name":"v1.14.0-rc1","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitor.exe"}]},
+          null
+        ]
+        """);
+    Uri update = AppUpdates.FindUpdate(releases.RootElement, new Version(1, 5, 2, 0));
+    Check(update?.AbsoluteUri == "https://github.com/TristanSibug/SecondMonitor/releases/tag/v1.10.0",
+        "did not select the highest stable Windows update on GitHub");
+    Check(AppUpdates.FindUpdate(releases.RootElement, new Version(1, 10, 0, 0)) == null, "offered the installed version");
+    Check(AppUpdates.FindUpdate(releases.RootElement, new Version(1, 11)) == null, "offered a downgrade");
+});
+Test("update check accepts both Windows asset naming conventions and a short version", () =>
+{
+    using var legacy = JsonDocument.Parse("""
+        [{"tag_name":"v1.5.0","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitorSetup-1.5.exe"}]}]
+        """);
+    using var current = JsonDocument.Parse("""
+        [{"tag_name":"v1.5.3","draft":false,"prerelease":false,"assets":[{"name":"SecondMonitorSetup-1.5.3.exe"}]}]
+        """);
+    Check(AppUpdates.FindUpdate(legacy.RootElement, new Version(1, 4, 1)) != null, "missed the older installer naming convention");
+    Check(AppUpdates.FindUpdate(legacy.RootElement, new Version(1, 5)) == null, "did not normalize the installed version");
+    Check(AppUpdates.FindUpdate(current.RootElement, new Version(1, 5, 2)) != null, "missed the versioned installer");
+});
 
 Test("touch protocol accepts old/new messages and clamps coordinates", () =>
 {

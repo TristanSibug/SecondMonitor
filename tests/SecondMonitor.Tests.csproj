@@ -18,6 +18,7 @@
     <Compile Include="../pc/ShutdownGuard.cs" Link="ShutdownGuard.cs" />
     <Compile Include="../pc/AviFrameReader.cs" Link="AviFrameReader.cs" />
     <Compile Include="../pc/AppSettings.cs" Link="AppSettings.cs" />
+    <Compile Include="../pc/AppUpdates.cs" Link="AppUpdates.cs" />
     <Compile Include="../pc/SetupDiagnostics.cs" Link="SetupDiagnostics.cs" />
     <Compile Include="../pc/ToolFinder.cs" Link="ToolFinder.cs" />
     <Compile Include="../pc/StreamEngine.cs" Link="StreamEngine.cs" />

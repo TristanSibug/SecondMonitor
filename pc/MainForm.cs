@@ -17,7 +17,11 @@
 // ============================================================================
 
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
+using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -60,7 +64,7 @@ class MainForm : Form
     Button stopButton;
     Button monitorToggleButton;
     readonly IMonitorConfiguration monitorConfiguration;
-    readonly CancellationTokenSource displayChanges = new CancellationTokenSource();
+    readonly CancellationTokenSource appClosing = new CancellationTokenSource();
     bool changingMonitor;
     bool stopping;
     Label statusLabel;
@@ -69,6 +73,10 @@ class MainForm : Form
 
     // The little icon near the clock (system tray)
     NotifyIcon trayIcon;
+    ToolStripMenuItem updateMenuItem;
+    Uri availableUpdate;
+    bool checkingForUpdate;
+    long nextUpdateCheck;
 
     // The monitors Windows knows about (filled by FillMonitorList)
     DesktopMonitor[] screens;
@@ -128,7 +136,7 @@ class MainForm : Form
         allowVisible = !settings.StartInTray;
 
         // Window basics
-        Text = "Second Monitor";
+        Text = "Second Monitor v" + AppUpdates.VersionLabel;
         AutoScaleDimensions = new SizeF(96F, 96F); // lets the window grow on high-DPI screens
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(560, 670);
@@ -186,6 +194,7 @@ class MainForm : Form
         // Queue after handle creation so display changes and readiness polling
         // run on the UI context, including when starting hidden in the tray.
         BeginInvoke(new Action(async () => await InitializeMonitorAsync()));
+        BeginInvoke(new Action(() => _ = RefreshUpdateAsync()));
     }
 
     // ==================================================================
@@ -353,7 +362,14 @@ class MainForm : Form
     {
         ContextMenuStrip menu = new ContextMenuStrip();
         menu.Items.Add("Open window", null, delegate { ShowFromTray(); });
+        updateMenuItem = new ToolStripMenuItem("New update available", null, OpenUpdate)
+        {
+            Available = false,
+            ToolTipText = "Open the Windows release on GitHub"
+        };
+        menu.Items.Add(updateMenuItem);
         menu.Items.Add("Exit", null, delegate { exitRequested = true; Close(); });
+        menu.Opening += delegate { _ = RefreshUpdateAsync(); };
 
         trayIcon = new NotifyIcon();
         trayIcon.Icon = LoadAppIcon(SystemInformation.SmallIconSize); // your icon.ico (or a plain icon if there is none)
@@ -362,6 +378,41 @@ class MainForm : Form
         trayIcon.ContextMenuStrip = menu;
         trayIcon.DoubleClick += delegate { ShowFromTray(); };
         trayIcon.Visible = true;
+    }
+
+    async Task RefreshUpdateAsync()
+    {
+        if (checkingForUpdate || appClosing.IsCancellationRequested || Environment.TickCount64 < nextUpdateCheck)
+            return;
+        checkingForUpdate = true;
+        try
+        {
+            Uri update = await AppUpdates.CheckAsync(appClosing.Token);
+            if (appClosing.IsCancellationRequested) return;
+            availableUpdate = update;
+            updateMenuItem.Available = update != null;
+            nextUpdateCheck = Environment.TickCount64 + 30 * 60 * 1000;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            // Keep the menu usable offline and avoid retrying on every right-click.
+            nextUpdateCheck = Environment.TickCount64 + 5 * 60 * 1000;
+        }
+        finally { checkingForUpdate = false; }
+    }
+
+    void OpenUpdate(object sender, EventArgs e)
+    {
+        if (availableUpdate == null || ShutdownGuard.IsShuttingDown) return;
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo(availableUpdate.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Win32Exception)
+        {
+            MessageBox.Show("Could not open your browser. Visit " + availableUpdate.AbsoluteUri,
+                "Second Monitor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
     // ==================================================================
@@ -788,7 +839,7 @@ class MainForm : Form
     // ==================================================================
     void TryStart(bool interactive, bool preserveDisplayMode = false)
     {
-        if (changingMonitor || stopping || displayChanges.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
+        if (changingMonitor || stopping || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
         if (screens == null || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length)
         {
             if (interactive)
@@ -892,7 +943,7 @@ class MainForm : Form
 
     async Task InitializeMonitorAsync()
     {
-        if (IsDisposed || displayChanges.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
+        if (IsDisposed || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
         try
         {
             var selected = MonitorActivation.StartupTarget(screens, settings.MonitorIdentity, settings.MonitorName);
@@ -914,7 +965,7 @@ class MainForm : Form
     async Task ChangeMonitorAsync()
     {
         if (changingMonitor || stopping || checkingSetup || ShutdownGuard.IsShuttingDown ||
-            displayChanges.IsCancellationRequested || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length) return;
+            appClosing.IsCancellationRequested || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length) return;
         var selected = screens[monitorBox.SelectedIndex];
         string name = selected.DeviceName;
         string identity = selected.Identity;
@@ -931,11 +982,11 @@ class MainForm : Form
             string message = await Task.Run(() =>
             {
                 var connection = new MonitorConnection(monitorConfiguration);
-                changed = connection.Toggle(name, () => StopStreaming(closeTablet), out string detail, displayChanges.Token);
+                changed = connection.Toggle(name, () => StopStreaming(closeTablet), out string detail, appClosing.Token);
                 return detail;
             });
             if (!IsDisposed) AppendLog(message);
-            if (changed && connecting && !IsDisposed && !displayChanges.IsCancellationRequested)
+            if (changed && connecting && !IsDisposed && !appClosing.IsCancellationRequested)
             {
                 bool started = await MonitorActivation.StartWhenReadyAsync(() =>
                 {
@@ -949,8 +1000,8 @@ class MainForm : Form
                 {
                     changingMonitor = false;
                     TryStart(false, true);
-                }, displayChanges.Token);
-                if (!started && !IsDisposed && !displayChanges.IsCancellationRequested && !ShutdownGuard.IsShuttingDown)
+                }, appClosing.Token);
+                if (!started && !IsDisposed && !appClosing.IsCancellationRequested && !ShutdownGuard.IsShuttingDown)
                     AppendLog("Monitor connected, but Windows has not made it ready for capture yet. Press Start when available.");
             }
         }
@@ -989,7 +1040,7 @@ class MainForm : Form
         ShutdownGuard.ObserveWindowMessage(message.Msg, message.WParam);
         if (DisplayPowerNotifications.TryGetDisplayOff(message.Msg, message.WParam, message.LParam, out bool displayOff))
         {
-            if (!displayChanges.IsCancellationRequested && engine.ObserveDisplayPower(displayOff))
+            if (!appClosing.IsCancellationRequested && engine.ObserveDisplayPower(displayOff))
                 ApplyDisplayPowerAsync();
             message.Result = (IntPtr)1;
             return;
@@ -999,12 +1050,12 @@ class MainForm : Form
 
     async void ApplyDisplayPowerAsync()
     {
-        try { await Task.Run(engine.ApplyDisplayPower, displayChanges.Token); }
+        try { await Task.Run(engine.ApplyDisplayPower, appClosing.Token); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!IsDisposed) AppendLog("Display power change failed: " + ex.Message); }
         finally
         {
-            if (!IsDisposed && !displayChanges.IsCancellationRequested && !stopping && !changingMonitor && isRunningNow && !engine.HasActiveRun)
+            if (!IsDisposed && !appClosing.IsCancellationRequested && !stopping && !changingMonitor && isRunningNow && !engine.HasActiveRun)
                 SetRunning(false);
         }
     }
@@ -1022,7 +1073,7 @@ class MainForm : Form
             return;
         }
 
-        displayChanges.Cancel();
+        appClosing.Cancel();
 
         // Really closing: remember the options and shut everything down
         if (monitorBox.SelectedIndex >= 0 && encoderBox.SelectedIndex >= 0)
@@ -1051,6 +1102,7 @@ class MainForm : Form
         optionHelp.Dispose();
 
         trayIcon.Visible = false;
+        trayIcon.ContextMenuStrip.Dispose();
         trayIcon.Dispose();
     }
 

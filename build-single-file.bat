@@ -1,6 +1,6 @@
 @echo off
 REM ==========================================================
-REM  build-single-file.bat - builds ONE file: app-single\SecondMonitor.exe
+REM  build-single-file.bat - builds a versioned portable EXE in app-single\
 REM
 REM  The exe does not contain .NET (a PC needs the ".NET 10 Desktop
 REM  Runtime" installed to run it).
@@ -22,5 +22,5 @@ if errorlevel 1 (
 )
 
 echo.
-echo Done. Your program is:  %~dp0app-single\SecondMonitor.exe
+echo Done. The versioned portable EXE is in:  %~dp0app-single
 pause
