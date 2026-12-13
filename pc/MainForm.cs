@@ -140,8 +140,6 @@ partial class MainForm : Form
 #if LOCAL_BUILD
         Text += " — Local build " + Program.BuildId[..8];
 #endif
-        AutoScaleDimensions = new SizeF(96F, 96F); // lets the window grow on high-DPI screens
-        AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
 
         BuildDashboard();
@@ -221,7 +219,7 @@ partial class MainForm : Form
     void BuildControls(Panel basic, Panel actionsRow)
     {
         monitorBox = AddList(basic, "Display", 0, 260);
-        monitorBox.DropDownWidth = 360;
+        monitorBox.DropDownWidth = LogicalToDeviceUnits(360);
         refreshButton = new DashboardButton { Text = "Refresh" };
         refreshButton.SetBounds(456, 0, 88, 34);
         refreshButton.Click += delegate { RefreshMonitors(); };

@@ -23,7 +23,7 @@ partial class MainForm
         SuspendLayout();
         Font = new Font("Segoe UI", 10);
         AutoScroll = true;
-        ClientSize = new Size(592, Math.Min(590, Screen.FromControl(this).WorkingArea.Height - 60));
+        ClientSize = new Size(592,590);
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
         dashboard.FlowDirection = FlowDirection.TopDown;
@@ -136,7 +136,12 @@ partial class MainForm
         dashboard.Controls.Add(logBox);
         ShowLog(false);
         Controls.Add(dashboard);
+        // Scale the complete control tree together, once the design-time bounds exist.
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
         ResumeLayout(true);
+        var workArea = Screen.FromControl(this).WorkingArea;
+        Size = new Size(Math.Min(Width, workArea.Width), Math.Min(Height, workArea.Height));
         SizeChanged += (_,_) => {
             if (WindowState != FormWindowState.Minimized)
                 dashboard.Left = AutoScrollPosition.X + Math.Max(0,(ClientSize.Width-dashboard.Width)/2);
