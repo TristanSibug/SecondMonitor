@@ -137,6 +137,9 @@ partial class MainForm : Form
 
         // Window basics
         Text = "Second Monitor v" + AppUpdates.VersionLabel;
+#if LOCAL_BUILD
+        Text += " — Local build " + Program.BuildId[..8];
+#endif
         AutoScaleDimensions = new SizeF(96F, 96F); // lets the window grow on high-DPI screens
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
@@ -149,6 +152,7 @@ partial class MainForm : Form
         ApplyTheme();
 
         // From now on, react when you change these
+        WireQualityEvents();
         monitorBox.SelectedIndexChanged += OnMonitorChanged;
         runWithWindowsCheck.CheckedChanged += OnRunWithWindowsChanged;
 
@@ -521,7 +525,15 @@ partial class MainForm : Form
     // ==================================================================
     void FillMonitorList()
     {
-        screens = monitorConfiguration.List();
+        try { screens = monitorConfiguration.List(); }
+        catch (InvalidOperationException ex)
+        {
+            // Windows can deny topology queries in remote sessions or during a display change.
+            // Keep the dashboard available without substituting another capture target.
+            screens = Array.Empty<DesktopMonitor>();
+            statusLabel.Text = "Displays unavailable. Press Refresh to retry.";
+            AppendLog(ex.Message);
+        }
         monitorBox.Items.Clear();
 
         for (int i = 0; i < screens.Length; i++)

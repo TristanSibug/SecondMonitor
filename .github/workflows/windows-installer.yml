@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/windows-installer.yml
+      - build-exe.bat
+      - build-single-file.bat
       - pc/**
       - installer/**
       - tests/**
@@ -32,11 +34,25 @@ jobs:
       - name: Run Windows regression tests
         run: dotnet run --project tests/SecondMonitor.Tests.csproj -c Release
 
+      - name: Build both local Windows packages
+        shell: cmd
+        run: |
+          call build-exe.bat --no-pause
+          if errorlevel 1 exit /b 1
+          call build-single-file.bat --no-pause
+          if errorlevel 1 exit /b 1
+
+      - name: Launch both local EXEs and exercise the dashboard
+        run: ./tests/windows-startup.ps1
+
       - name: Publish the Windows app
         run: dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -o app
 
       - name: Publish the versioned portable EXE
         run: dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o installer/output
+
+      - name: Launch the release builds and exercise the dashboard
+        run: ./tests/windows-startup.ps1 -ReleaseBuild
 
       - name: Download the released tablet app
         shell: pwsh

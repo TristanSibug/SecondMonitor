@@ -1,0 +1,91 @@
+# Run on a clean Windows runner. Exercise the actual published EXEs, including
+# WinForms construction and the message loop, without a tablet or active stream.
+param([switch]$ReleaseBuild)
+$ErrorActionPreference = 'Stop'
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class DashboardWindow {
+    private delegate bool Visit(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr parent, Visit callback, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam,
+        StringBuilder text, uint flags, uint timeout, out IntPtr result);
+
+    public static IntPtr Find(IntPtr window, string caption) {
+        IntPtr match = IntPtr.Zero;
+        EnumChildWindows(window, (handle, unused) => {
+            if (!IsWindowVisible(handle)) return true;
+            var text = new StringBuilder(256);
+            IntPtr result;
+            // WM_GETTEXT reads child captions across process boundaries.
+            SendMessageTimeout(handle, 0x000D, (IntPtr)text.Capacity, text, 2, 2000, out result);
+            if (text.ToString() != caption) return true;
+            match = handle;
+            return false;
+        }, IntPtr.Zero);
+        return match;
+    }
+
+    public static void Click(IntPtr button) {
+        IntPtr result;
+        if (SendMessageTimeout(button, 0x00F5, IntPtr.Zero, null, 2, 3000, out result) == IntPtr.Zero)
+            throw new Exception("Advanced settings did not respond to BM_CLICK");
+    }
+}
+'@
+
+function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
+    $program = Start-Process -FilePath (Resolve-Path $Path).Path -PassThru
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 250
+            $program.Refresh()
+            if ($program.HasExited) { throw "$Path exited during startup with code $($program.ExitCode)" }
+            $window = $program.MainWindowHandle
+            if ($window -ne [IntPtr]::Zero -and $program.MainWindowTitle -like 'Second Monitor v*') {
+                if ([DashboardWindow]::Find($window, 'Quality:') -ne [IntPtr]::Zero) { break }
+            }
+        } while ([DateTime]::UtcNow -lt $deadline)
+        if ($window -eq [IntPtr]::Zero -or [DashboardWindow]::Find($window, 'Quality:') -eq [IntPtr]::Zero) {
+            throw "No visible Quality control in $Path. Window title was '$($program.MainWindowTitle)'"
+        }
+        if (($program.MainWindowTitle -match 'Local build [0-9a-f]{8}') -ne $LocalBuild) {
+            throw "Unexpected build identity: $($program.MainWindowTitle)"
+        }
+        $advanced = [DashboardWindow]::Find($window, '+ Advanced settings')
+        if ($advanced -eq [IntPtr]::Zero) { throw 'Missing Advanced settings button' }
+        [DashboardWindow]::Click($advanced)
+        if ([DashboardWindow]::Find($window, 'Adaptive bitrate (reconnects)') -eq [IntPtr]::Zero) {
+            throw 'Adaptive bitrate checkbox did not appear'
+        }
+        Write-Host "PASS $Path opened $($program.MainWindowTitle) and expanded Advanced settings"
+        if (!$program.CloseMainWindow() -or !$program.WaitForExit(10000) -or $program.ExitCode -ne 0) {
+            throw "$Path failed to close cleanly"
+        }
+    } catch {
+        $log = Join-Path $env:LOCALAPPDATA 'SecondMonitor\startup-error.txt'
+        if (Test-Path $log) { Get-Content $log }
+        throw
+    } finally {
+        if (!$program.HasExited) { $program.Kill(); $program.WaitForExit() }
+        $program.Dispose()
+    }
+}
+
+if ($ReleaseBuild) {
+    $version = ([xml](Get-Content -Raw 'pc/SecondMonitorServer.csproj')).Project.PropertyGroup.Version |
+        Where-Object { $_ } | Select-Object -First 1
+    Test-DashboardStartup '.\app\SecondMonitor.exe' $false
+    Test-DashboardStartup ".\installer\output\SecondMonitor-$version.exe" $false
+} else {
+    Test-DashboardStartup '.\app\SecondMonitor.exe' $true
+    Test-DashboardStartup '.\app-single\SecondMonitor-local.exe' $true
+}

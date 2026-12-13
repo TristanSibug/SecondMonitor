@@ -10,16 +10,19 @@ REM
 REM  Want ONE single exe file instead? Use build-single-file.bat.
 REM ==========================================================
 
-cd /d "%~dp0pc"
+setlocal
+echo Exit Second Monitor from the system tray before rebuilding or launching.
 
-dotnet publish -c Release -o "%~dp0app"
+dotnet publish "%~dp0pc\SecondMonitorServer.csproj" -c Release -p:LocalBuild=true -o "%~dp0app"
 if errorlevel 1 (
     echo.
     echo BUILD FAILED. Read the error above.
-    pause
+    if /i not "%~1"=="--no-pause" pause
     exit /b 1
 )
 
 echo.
-echo Done. Your program is:  %~dp0app\SecondMonitor.exe
-pause
+echo Done. Your program is: "%~dp0app\SecondMonitor.exe"
+echo Look for "Local build" in the title and the Quality dropdown.
+if /i not "%~1"=="--no-pause" pause
+exit /b 0

@@ -25,10 +25,18 @@
     <EmbeddedResource Include="icon.ico" LogicalName="icon.ico" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <PortableFileName>$(AssemblyName)-$(Version).exe</PortableFileName>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(LocalBuild)' == 'true'">
+    <DefineConstants>$(DefineConstants);LOCAL_BUILD</DefineConstants>
+    <PortableFileName>$(AssemblyName)-local.exe</PortableFileName>
+  </PropertyGroup>
+
   <Target Name="VersionPortableExecutable" AfterTargets="Publish" Condition="'$(PublishSingleFile)' == 'true'">
     <Move SourceFiles="$(PublishDir)$(AssemblyName).exe"
-          DestinationFiles="$(PublishDir)$(AssemblyName)-$(Version).exe" />
-    <Message Importance="high" Text="Portable executable: $(PublishDir)$(AssemblyName)-$(Version).exe" />
+          DestinationFiles="$(PublishDir)$(PortableFileName)" />
+    <Message Importance="high" Text="Portable executable: $(PublishDir)$(PortableFileName)" />
   </Target>
 
 </Project>

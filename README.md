@@ -332,13 +332,25 @@ does not publish the offline package.
 
 ```
 build-exe.bat           builds the app folder; needs no downloads
-build-single-file.bat   builds ONE exe; needs an internet connection for NuGet
+build-single-file.bat   builds app-single\SecondMonitor-local.exe
 ```
 
 `build-exe.bat` creates `app\SecondMonitor.exe` plus a few small files next to it (keep them
-together, for example in a zip). `build-single-file.bat` creates a
-versioned `SecondMonitor-<version>.exe` in `app-single`.
-Neither contains .NET, so they are small but need the .NET 10 Desktop Runtime on the PC.
+together, for example in a zip). Both builds require the .NET 10 Desktop Runtime.
+
+**Testing a local Windows build**
+
+1. Right-click Second Monitor in the Windows notification area and choose **Exit**.
+   Closing the window can leave the old version running in the tray.
+2. Run `build-exe.bat` or `build-single-file.bat` from the checkout. NuGet may need internet access.
+3. After a successful build, open `app\SecondMonitor.exe` or `app-single\SecondMonitor-local.exe`, respectively. Look for
+   **Local build** and an eight-character build ID in the title, plus **Quality**
+   and **Advanced settings** in the dashboard. If you have Start hidden enabled,
+   double-click the tray icon.
+
+If startup fails, check the error dialog and `%LOCALAPPDATA%\SecondMonitor\startup-error.txt`.
+The local build does not replace an installed shortcut or an older numbered EXE.
+The release workflow still produces `SecondMonitor-<version>.exe` for distribution.
 
 **Windows setup executable** (Inno Setup 7, 64-bit edition recommended):
 

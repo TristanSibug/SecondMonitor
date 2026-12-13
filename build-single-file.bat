@@ -1,26 +1,25 @@
 @echo off
-REM ==========================================================
-REM  build-single-file.bat - builds a versioned portable EXE in app-single\
-REM
-REM  The exe does not contain .NET (a PC needs the ".NET 10 Desktop
-REM  Runtime" installed to run it).
-REM
-REM  NOTE: this build may need to download a few extra packages from
-REM  NuGet, so it needs an internet connection. If it fails with
-REM  "NU1100" or "Unable to resolve" errors, use build-exe.bat instead
-REM  (it needs no downloads) and zip the app folder.
-REM ==========================================================
-
-cd /d "%~dp0pc"
-
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o "%~dp0app-single"
-if errorlevel 1 (
-    echo.
-    echo BUILD FAILED. Read the error above. Try build-exe.bat instead.
-    pause
-    exit /b 1
-)
-
+setlocal
+REM Builds the Windows app from this checkout. Requires the .NET 10 Desktop Runtime.
+REM Use --no-pause for automation.
+set "output=%~dp0app-single"
+set "exe=%output%\SecondMonitor-local.exe"
+echo Building "%~dp0pc\SecondMonitorServer.csproj"
+echo Exit Second Monitor from the system tray before rebuilding or launching.
+dotnet publish "%~dp0pc\SecondMonitorServer.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:LocalBuild=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o "%output%"
+if errorlevel 1 goto failed
+if not exist "%exe%" goto failed
 echo.
-echo Done. The versioned portable EXE is in:  %~dp0app-single
-pause
+echo Built successfully. Open this file:
+echo "%exe%"
+echo Look for "Local build" in the title and the Quality dropdown.
+echo Older numbered EXEs and installed shortcuts are unchanged.
+if /i not "%~1"=="--no-pause" pause
+exit /b 0
+
+:failed
+echo.
+echo BUILD FAILED. Any existing EXE may be from a previous build.
+echo If the file is in use, right-click the Second Monitor tray icon and choose Exit.
+if /i not "%~1"=="--no-pause" pause
+exit /b 1

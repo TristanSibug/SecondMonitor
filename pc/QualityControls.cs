@@ -16,6 +16,12 @@ partial class MainForm
         quality.SelectedIndex = 0;
         basic.Controls.Add(quality);
         optionHelp.SetToolTip(quality, "Tests video capture and encoding locally. Resolution changes when you start or apply.");
+    }
+
+    // Subscribe after both the basic and advanced controls have been created
+    // and saved preferences loaded. Initialization must not mark a preset Custom.
+    void WireQualityEvents()
+    {
         quality.SelectionChangeCommitted += async (_,_) => await ChooseQuality();
         foreach (var number in new[] { fpsBox, bitrateBox, gpuOutputBox, threadsBox })
             number.ValueChanged += MarkCustom;
