@@ -658,7 +658,7 @@ class StreamSession : IStreamSession
     // ==================================================================
     Process StartFfmpeg(int width, int height, int gpuOutput)
     {
-        string arguments = BuildFfmpegArguments(width, height, gpuOutput);
+        string arguments = BuildFfmpegArguments(settings, width, height, gpuOutput);
         WriteLog("Starting: ffmpeg " + arguments);
 
         ProcessStartInfo info = new ProcessStartInfo(ToolFinder.Find(FfmpegPath), arguments);
@@ -694,14 +694,18 @@ class StreamSession : IStreamSession
     // ==================================================================
     // BuildFfmpegArguments: the text of options we give ffmpeg
     // ==================================================================
-    string BuildFfmpegArguments(int width, int height, int gpuOutput)
+    internal static string BuildFfmpegArguments(AppSettings settings, int width, int height, int gpuOutput, bool probe = false)
     {
         string encoderName = settings.Encoder;
         int fps = settings.Fps;
 
         // ---------------- INPUT: where do the pictures come from? ----------------
         string input;
-        if (!settings.GpuCapture)
+        if (probe && !settings.GpuCapture)
+        {
+            input = $"-hide_banner -loglevel error -nostdin -f lavfi -i color=size={width}x{height}:rate={fps} ";
+        }
+        else if (!settings.GpuCapture)
         {
             // STANDARD: raw pictures arrive through the pipe ("-i -" = read from my input pipe).
             // "bgra" matches how Windows stores our screenshot pixels (Blue, Green, Red, Alpha).
@@ -799,6 +803,8 @@ class StreamSession : IStreamSession
         string output = " -g " + fps
             + " -bf 0 -bsf:v " + bitstreamFilters + " -flush_packets 1 -f avi pipe:1";
 
+        // Probe a single frame locally. No screen contents are written to disk or USB.
+        if (probe) output = " -bf 0 -frames:v 1 -f null -";
         return input + encoder + rate + output;
     }
 

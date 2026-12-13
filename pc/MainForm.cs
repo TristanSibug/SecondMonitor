@@ -663,7 +663,7 @@ partial class MainForm : Form
     // selected monitor is NOT your main screen (we never change your main screen).
     void UpdateResolutionControls()
     {
-        bool canChange = !isRunningNow && !changingMonitor && !stopping && monitorBox.SelectedIndex >= 0;
+        bool canChange = !working && !isRunningNow && !changingMonitor && !stopping && monitorBox.SelectedIndex >= 0;
 
         if (screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length
             && (screens[monitorBox.SelectedIndex].Primary || !screens[monitorBox.SelectedIndex].Attached))
@@ -759,6 +759,7 @@ partial class MainForm : Form
         closeToTrayCheck.Checked = settings.CloseToTray;
 
         // This one is not in settings.txt: Windows itself remembers it
+        quality.SelectedIndex = settings.Resolution == "" || resolutionBox.SelectedIndex > 0 ? (int)settings.Preset : 0;
         runWithWindowsCheck.Checked = IsRunWithWindows();
     }
 
@@ -775,6 +776,7 @@ partial class MainForm : Form
     // ==================================================================
     void ReadControlsIntoSettings()
     {
+        settings.Preset = (VideoPreset)quality.SelectedIndex;
         settings.MonitorIndex = monitorBox.SelectedIndex;
         if (screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length)
         {
@@ -854,6 +856,7 @@ partial class MainForm : Form
         monitorToggleButton.Text = selected != null && selected.Attached ? "Disconnect monitor" : "Connect monitor";
         monitorToggleButton.Enabled = !busy && !checkingSetup && selected != null && !selected.Primary && !ShutdownGuard.IsShuttingDown;
         startButton.Enabled = !busy && !checkingSetup && !isRunningNow && selected != null && selected.Attached;
+        quality.Enabled = startButton.Enabled;
         stopButton.Enabled = !busy && isRunningNow;
         monitorBox.Enabled = !busy && !isRunningNow;
         refreshButton.Enabled = !busy && !isRunningNow;

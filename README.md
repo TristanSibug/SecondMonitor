@@ -250,6 +250,30 @@ Unlock the tablet to see it.
 
 ## Options
 
+### Quality presets
+
+Select **Quality** while stopped. A preset tests capture and encoding locally with
+FFmpeg. It tries GPU capture on the selected display, then Standard capture. If
+no encoder passes, the video settings stay unchanged. Check the Activity log for
+the selected encoder. The GPU test samples the current desktop mode. Test the
+final resolution on the tablet before relying on it.
+
+| Quality | Target resolution | FPS | Bitrate |
+|---|---|---|---|
+| Low latency | 1280 × 720 | 60 | 5 Mbps |
+| Balanced | 1920 × 1080 | 60 | 12 Mbps |
+| High quality | Tablet native landscape size | 60 | 25 Mbps |
+| Custom | Current settings | User selection | User selection |
+
+The app selects the nearest supported secondary display mode. It keeps the current
+resolution on the primary display or when High quality cannot identify exactly one
+authorized tablet. Review the chosen mode before clicking **Apply** or **Start**.
+High quality turns adaptive bitrate off. The other presets keep your preference.
+Editing video settings switches to Custom. Choosing Custom alone leaves the current
+values in place. Existing settings load as Custom until you pick a preset.
+
+### Other controls
+
 | Option | What it does |
 |---|---|
 | Monitor | Select the secondary display to stream. The list includes active displays and available disconnected monitor targets, with unused sources and duplicate entries filtered out. |
@@ -261,7 +285,7 @@ Unlock the tablet to see it.
 | Frames per second | 60 is smoothest. 30 uses about half the work. |
 | Bitrate | Video quality budget. 8000 kbit/s is plenty for 1280x800. |
 | CPU encoder threads | Limits how many CPU threads libx264 may use, so a game keeps the rest. 0 = no limit. |
-| GPU capture screen number | Which screen ffmpeg's GPU capture uses. -1 = find it automatically by matching the monitor's size. |
+| GPU capture screen number | Which screen FFmpeg captures. Use -1 to match the Windows display name and position on the default GPU. |
 | Lower priority | Windows gives a game the CPU first. The tablet video may stutter a little instead. |
 | Show FPS number | Shows frames per second in the window. Off is smoothest. |
 | Open tablet app automatically | When the tablet is plugged in, opens the app on it using adb. If you rename the Android package, change `TabletAppComponent` in `StreamEngine.cs`. |

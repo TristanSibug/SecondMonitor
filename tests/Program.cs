@@ -22,6 +22,31 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+Test("quality presets match supported modes without overriding unrelated preferences", () =>
+{
+    ModeInfo[] modes = {new(){Width=1280,Height=720,Hz=60}, new(){Width=1920,Height=1080,Hz=60},
+        new(){Width=1920,Height=1200,Hz=60}};
+    var s = new AppSettings { AdaptiveRate=true, DisplayOnly=true, Fps=30, GpuOutputIndex=2 };
+    VideoPresets.Apply(VideoPreset.Custom,s,modes,true,null);
+    Check(s.Fps==30 && s.GpuOutputIndex==2,"custom changed");
+    Check(VideoPresets.Apply(VideoPreset.LowLatency,s,modes,true,null)==modes[0] &&
+        s.BitrateKbps==5000 && s.Fps==60 && s.AdaptiveRate && s.GpuOutputIndex==-1,"low latency");
+    Check(VideoPresets.Apply(VideoPreset.Balanced,s,modes,true,null)==modes[1] &&
+        s.BitrateKbps==12000 && s.AdaptiveRate,"balanced");
+    Check(VideoPresets.Apply(VideoPreset.HighQuality,s,modes,true,new TabletInfo{Width=1920,Height=1200})==modes[2]
+        && s.BitrateKbps==25000 && !s.AdaptiveRate && s.DisplayOnly,"high quality");
+    Check(VideoPresets.Apply(VideoPreset.HighQuality,s,modes,true,null)==null && s.Resolution=="","missing tablet");
+    Check(VideoPresets.Apply(VideoPreset.LowLatency,s,modes,false,null)==null && s.Resolution=="","primary screen");
+    Check(VideoPresets.Parse("unknown")==VideoPreset.Custom && VideoPresets.Parse("77")==VideoPreset.Custom,"corrupt preset");
+});
+Test("quality presets require a successful encoder trial and fall back to standard capture", () =>
+{
+    var s = new AppSettings { GpuCapture=true,Encoder="h264_qsv" };
+    Check(!VideoPresets.SelectEncoder(s,true,_=>false) && s.GpuCapture && s.Encoder=="h264_qsv","failed trial leaked");
+    Check(VideoPresets.SelectEncoder(s,true,t=>!t.GpuCapture && t.Encoder=="libx264") &&
+        !s.GpuCapture && s.Encoder=="libx264","fallback failed");
+    Check(VideoPresets.SelectEncoder(s,true,t=>t.Encoder=="h264_amf") && s.GpuCapture && s.Encoder=="h264_amf","GPU preference");
+});
 Test("adaptive rate requires sustained pressure and recovers up to configured ceiling", () =>
 {
     var rate = new RateControl();
@@ -51,13 +76,13 @@ Test("atomic settings backup and damaged file recovery", () =>
     try
     {
         string path = Path.Combine(dir.FullName,"settings.txt");
-        var settings = new AppSettings { Fps=90, DisplayOnly=true };
+        var settings = new AppSettings { Fps=90, DisplayOnly=true, Preset=VideoPreset.Balanced };
         Check(settings.Save(path),"save failed");
         settings.Fps=120;
         Check(settings.Save(path) && AppSettings.Load(path).Fps==120,"update lost");
         File.WriteAllText(path,"broken");
         var recovered = AppSettings.Load(path);
-        Check(recovered.Fps==90 && recovered.DisplayOnly,"backup not used");
+        Check(recovered.Fps==90 && recovered.DisplayOnly && recovered.Preset==VideoPreset.Balanced,"backup not used");
         File.WriteAllText(path,"Fps=-500\nEncoder=unknown\nBitrateKbps=999999");
         var invalid = AppSettings.Load(path);
         Check(invalid.Fps==10 && invalid.Encoder=="libx264" && invalid.BitrateKbps==50000,"settings validation");

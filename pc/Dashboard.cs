@@ -40,9 +40,10 @@ partial class MainForm
             button.Click += click;
             return button;
         }
-        var basic = new Panel { Width = 552, Height = 108 };
+        var basic = new Panel { Width = 552, Height = 142 };
         var actionsRow = new Panel { Width = 552, Height = 36 };
         BuildControls(basic,actionsRow);
+        BuildQualityControls(basic);
         var header = Row(46);
         statusLabel.SetBounds(12,2,328,21);
         tabletLabel.SetBounds(12,24,520,20);
@@ -195,7 +196,9 @@ partial class MainForm
         displayOnly.Checked = profile.DisplayOnly;
         touchCheck.Checked = profile.TouchScreenInput;
         rightClick.Checked = profile.LongPressRightClick;
+        resolutionBox.SelectedIndex = 0;
         SelectResolutionByKey(profile.Resolution);
+        quality.SelectedIndex = profile.Resolution == "" || resolutionBox.SelectedIndex > 0 ? (int)profile.Preset : 0;
     }
 
     bool working;

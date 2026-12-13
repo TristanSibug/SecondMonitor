@@ -6,6 +6,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../pc/VideoPreset.cs" />
     <Compile Include="../pc/StreamRecovery.cs" />
     <Compile Include="../pc/TabletInfo.cs" />
     <Compile Include="../pc/TabletKeyboard.cs" />

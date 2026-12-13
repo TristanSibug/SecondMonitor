@@ -39,6 +39,7 @@ class AppSettings
     public bool AutoOpenTabletApp = true; // open the app on the tablet by itself when the tablet is plugged in
     public bool TouchScreenInput = true;  // true = real touchscreen input (swipe to scroll, pinch...), false = mouse only
     public bool CloseTabletOnStop = false; // close the tablet app when you press Stop or exit the program
+    public VideoPreset Preset;
     public bool DisplayOnly;
     public bool AutoFallback;
     public bool AdaptiveRate;
@@ -120,6 +121,7 @@ class AppSettings
             else if (name == "AutoOpenTabletApp" && bool.TryParse(value, out flag)) s.AutoOpenTabletApp = flag;
             else if (name == "TouchScreenInput" && bool.TryParse(value, out flag)) s.TouchScreenInput = flag;
             else if (name == "CloseTabletOnStop" && bool.TryParse(value, out flag)) s.CloseTabletOnStop = flag;
+            else if (name == "Preset") s.Preset = VideoPresets.Parse(value);
             else if (name == "DisplayOnly" && bool.TryParse(value, out flag)) s.DisplayOnly = flag;
             else if (name == "AutoFallback" && bool.TryParse(value, out flag)) s.AutoFallback = flag;
             else if (name == "AdaptiveRate" && bool.TryParse(value, out flag)) s.AdaptiveRate = flag;
@@ -169,6 +171,7 @@ class AppSettings
                 "AutoOpenTabletApp=" + AutoOpenTabletApp,
                 "TouchScreenInput=" + TouchScreenInput,
                 "CloseTabletOnStop=" + CloseTabletOnStop,
+                "Preset=" + Preset,
                 "DisplayOnly=" + DisplayOnly,
                 "AutoFallback=" + AutoFallback,
                 "AdaptiveRate=" + AdaptiveRate,
