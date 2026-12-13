@@ -29,3 +29,6 @@ Thumbs.db
 
 # ---- installer output ----
 installer/output/
+
+# Local downloads for the personal offline builder
+/installer/offline/cache/

@@ -298,6 +298,36 @@ values in place. Existing settings load as Custom until you pick a preset.
 
 ## Build from source
 
+### Personal offline package for Windows x64
+
+On an internet-connected build computer with .NET SDK 10, Python 3.10+ and
+curl, run the following from the repository root. Check the [Android SDK
+terms](https://developer.android.com/studio/terms) and the other vendors'
+terms before fetching their packages.
+
+```sh
+python installer/offline/build.py --download
+python installer/offline/build.py --verify installer/output/SecondMonitor-Offline-win-x64.zip
+```
+
+The builder publishes a standalone Windows app with .NET included. It verifies
+pinned downloads of FFmpeg, platform-tools, Virtual Driver Control, the driver
+files and the **released** Android 1.1 APK. The development APK uses a different
+certificate and cannot upgrade existing installations. Cached downloads are
+verified on every build. Omit `--download` to use existing cached files.
+
+Copy the ZIP and its adjacent SHA-256 file to the offline PC. Compare the ZIP
+hash against the trusted build copy before extracting. Run **Setup.cmd** in the
+extracted folder for integrity checks and optional driver and tablet setup.
+For later launches open **SecondMonitor.exe** directly. Keep the folder intact.
+[Offline instructions](installer/offline/START-HERE.txt) cover manual driver
+installation and manufacturer-specific USB drivers. Driver installation requires
+administrator approval. Settings stay in the Windows user profile.
+
+This is a local personal-use build. Review redistribution terms and source
+obligations before sharing third-party binaries. The normal installer workflow
+does not publish the offline package.
+
 **PC program** (needs the .NET 10 SDK):
 
 ```

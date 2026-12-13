@@ -35,6 +35,8 @@ static class ToolFinder
             // The list of folders to look in, in order
             List<string> folders = new List<string>();
             folders.Add(AppContext.BaseDirectory);
+            if (fileName.Equals("adb.exe", StringComparison.OrdinalIgnoreCase))
+                folders.Add(Path.Combine(AppContext.BaseDirectory, "platform-tools"));
 
             string pathVariable = Environment.GetEnvironmentVariable("PATH");
             if (pathVariable != null)

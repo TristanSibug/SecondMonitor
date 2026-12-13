@@ -1,0 +1,24 @@
+Second Monitor for Windows 10/11 x64 - personal offline folder
+
+1. Copy the complete ZIP to the PC. Extract all files into a short local path.
+   Keep the folder together. Do not run Setup.cmd from inside the ZIP.
+2. Run Setup.cmd as a normal user. It checks file integrity and offers two
+   optional steps. The app includes its own .NET runtime, FFmpeg and ADB.
+3. For an extended display, install a virtual display driver if needed.
+   Administrator approval is required. The signed x64 driver files are also
+   in Driver. If Control needs internet, use Device Manager > Action > Add
+   legacy hardware > manual installation > Display adapters > Have Disk,
+   and choose Driver\MttVDD.inf. Accept only a verified driver. Reboot if asked.
+   Skip driver installation for mirroring or an existing virtual display.
+4. Enable USB debugging, connect one tablet with a data cable and authorize
+   this PC. Some devices need a manufacturer's Windows USB driver. Obtain
+   that separately before going offline. Install SecondMonitor.apk (1.1)
+   if needed. Do not uninstall a newer or differently signed app.
+5. Open SecondMonitor.exe, select the intended display and run Check setup.
+   On later runs, open the EXE directly. No internet or winget is needed.
+   App preferences remain in your Windows user profile. Deleting this folder
+   does not remove an installed driver, your preferences or the tablet app.
+
+These files are assembled locally for personal use. Do not redistribute the
+bundle without reviewing all third-party terms, including Android SDK terms,
+driver licensing and FFmpeg source obligations. See Notices and platform-tools.
