@@ -241,18 +241,50 @@ partial class MainForm : Form
         threadsBox = AddNumber(advanced, "CPU threads (0 = auto)", 3, 0, 16, 1);
         gpuOutputBox = AddNumber(advanced, "GPU display (−1 = auto)", 4, -1, 15, 1);
 
-        // Tick boxes, in two columns (left x = 0, right x = 278)
-        priorityCheck = AddCheck(advanced, "Lower priority (game gets CPU first)", 0, 226);
-        showFpsCheck = AddCheck(advanced, "Show FPS number", 0, 256);
-        autoOpenCheck = AddCheck(advanced, "Open tablet app automatically", 0, 286);
-        runWithWindowsCheck = AddCheck(advanced, "Run when Windows starts", 0, 316);
-        closeTabletCheck = AddCheck(advanced, "Close tablet app when stopped", 0, 346);
+        // Group by purpose, keeping the same order whatever the saved preferences.
+        int nextGroupTop = 228;
+        Panel Options(string title)
+        {
+            var group = new Panel {
+                AccessibleName = title, AccessibleRole = AccessibleRole.Grouping,
+                Size = new Size(544, 84), Top = nextGroupTop
+            };
+            var heading = new Label { Text = title, Font = new Font("Segoe UI Semibold", 10), AutoSize = true };
+            group.Controls.Add(heading);
+            group.Paint += (_, e) => {
+                using var pen = new Pen(style.Line);
+                int y = heading.Height / 2;
+                e.Graphics.DrawLine(pen, heading.Right + group.LogicalToDeviceUnits(10), y, group.Width, y);
+            };
+            nextGroupTop = group.Bottom + 18;
+            advanced.Controls.Add(group);
+            return group;
+        }
 
-        autoStartCheck = AddCheck(advanced, "Start streaming when opened", 278, 226);
-        startInTrayCheck = AddCheck(advanced, "Start hidden in the tray", 278, 256);
-        closeToTrayCheck = AddCheck(advanced, "Keep running in tray when closed", 278, 286);
-        touchCheck = AddCheck(advanced, "Real touchscreen input (swipe)", 278, 316);
-        pauseAtDisplayTimeoutCheck = AddCheck(advanced, "Pause at Windows display timeout", 278, 346);
+        var streaming = Options("Streaming");
+        priorityCheck = AddCheck(streaming, "Lower priority (game gets CPU first)", 0, 26);
+        showFpsCheck = AddCheck(streaming, "Show FPS number", 278, 26);
+        fallback = AddCheck(streaming, "Allow automatic fallback", 0, 56);
+        adaptive = AddCheck(streaming, "Adaptive bitrate (reconnects)", 278, 56);
+
+        var input = Options("Tablet input");
+        displayOnly = AddCheck(input, "Display only (disable input)", 0, 26);
+        touchCheck = AddCheck(input, "Real touchscreen input (swipe)", 278, 26);
+        keyboard = AddCheck(input, "Allow tablet keyboard text", 0, 56);
+        rightClick = AddCheck(input, "Long press for right click", 278, 56);
+
+        var startup = Options("Startup and tray");
+        runWithWindowsCheck = AddCheck(startup, "Run when Windows starts", 0, 26);
+        autoStartCheck = AddCheck(startup, "Start streaming when opened", 278, 26);
+        startInTrayCheck = AddCheck(startup, "Start hidden in the tray", 0, 56);
+        closeToTrayCheck = AddCheck(startup, "Keep running in tray when closed", 278, 56);
+
+        var tablet = Options("Tablet app and power");
+        autoOpenCheck = AddCheck(tablet, "Open tablet app automatically", 0, 26);
+        closeTabletCheck = AddCheck(tablet, "Close tablet app when stopped", 278, 26);
+        knownTablet = AddCheck(tablet, "Start on saved tablet connection", 0, 56);
+        pauseAtDisplayTimeoutCheck = AddCheck(tablet, "Pause at Windows display timeout", 278, 56);
+        advanced.Size = new Size(544, tablet.Bottom);
         const string pauseHelp = "Pauses streaming when Windows turns off its display.\n" +
             "The tablet follows its own screen timeout. Streaming resumes when the Windows display wakes.";
         pauseAtDisplayTimeoutCheck.AccessibleDescription = pauseHelp;
@@ -850,7 +882,6 @@ partial class MainForm : Form
         showFpsCheck.Enabled = !isRunning;
         autoOpenCheck.Enabled = !isRunning;
         advanced.Enabled = !isRunning;
-        inputOptions.Enabled = !isRunning;
         touchCheck.Enabled = !isRunning && !displayOnly.Checked;
         closeTabletCheck.Enabled = !isRunning;
         pauseAtDisplayTimeoutCheck.Enabled = !isRunning;
@@ -943,7 +974,7 @@ partial class MainForm : Form
     {
         setupList.Items.Clear();
         setupList.Visible = true;
-        ScrollControlIntoView(setupList);
+        Reveal(setupList);
         ReadControlsIntoSettings();
         AppSettings snapshot = settings.Copy();
         bool available = false;

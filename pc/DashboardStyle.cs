@@ -4,22 +4,33 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 // The form owns the palette. Use the same surfaces and focus treatment for both themes.
-sealed class DashboardStyle(bool dark)
+sealed class DashboardStyle(double darkness)
 {
-    public static readonly DashboardStyle Light = new(false);
-    static Color Rgb(int value) => Color.FromArgb(255, Color.FromArgb(value));
-    public readonly Color Canvas = Rgb(dark ? 0x171B22 : 0xFFFFFF);
-    public readonly Color Ink = Rgb(dark ? 0xF1F5FB : 0x182336);
-    public readonly Color Muted = Rgb(dark ? 0xB0BDCE : 0x52627A);
-    public readonly Color Surface = Rgb(dark ? 0x242B36 : 0xF2F5F9);
-    public readonly Color Secondary = Rgb(dark ? 0x303948 : 0xE9EFF6);
-    public readonly Color Hover = Rgb(dark ? 0x3D4B60 : 0xDCE6F3);
-    public readonly Color Disabled = Rgb(dark ? 0x98A6BB : 0x65748B);
-    public readonly Color Line = Rgb(dark ? 0x374151 : 0xE2E8F0);
-    public readonly Color Accent = Rgb(dark ? 0x8AB6FF : 0x245BD0);
-    public readonly Color Primary = Rgb(dark ? 0x3369D5 : 0x245BD0);
-    public readonly Color Live = Rgb(dark ? 0x51DAAD : 0x06966D);
-    public readonly Color Monitor = Rgb(dark ? 0x485973 : 0x60738E);
+    public static readonly DashboardStyle Light = new(0);
+    public static readonly DashboardStyle Dark = new(1);
+    public readonly double Darkness = darkness;
+
+    static Color Blend(double fraction, int light, int dark)
+    {
+        int Channel(int shift)
+        {
+            int from = (light >> shift) & 255, to = (dark >> shift) & 255;
+            return (int)Math.Round(from + (to-from)*fraction);
+        }
+        return Color.FromArgb(Channel(16), Channel(8), Channel(0));
+    }
+    public readonly Color Canvas = Blend(darkness, 0xFFFFFF, 0x171B22);
+    public readonly Color Ink = Blend(darkness, 0x182336, 0xF1F5FB);
+    public readonly Color Muted = Blend(darkness, 0x52627A, 0xB0BDCE);
+    public readonly Color Surface = Blend(darkness, 0xF2F5F9, 0x242B36);
+    public readonly Color Secondary = Blend(darkness, 0xE9EFF6, 0x303948);
+    public readonly Color Hover = Blend(darkness, 0xDCE6F3, 0x3D4B60);
+    public readonly Color Disabled = Blend(darkness, 0x65748B, 0x98A6BB);
+    public readonly Color Line = Blend(darkness, 0xE2E8F0, 0x374151);
+    public readonly Color Accent = Blend(darkness, 0x245BD0, 0x8AB6FF);
+    public readonly Color Primary = Blend(darkness, 0x245BD0, 0x3369D5);
+    public readonly Color Live = Blend(darkness, 0x06966D, 0x51DAAD);
+    public readonly Color Monitor = Blend(darkness, 0x60738E, 0x485973);
 
     public static void Round(Graphics g, Rectangle rect, int radius, Color color, Color? outline = null)
     {
@@ -220,7 +231,7 @@ sealed class DashboardCheck : CheckBox
             DashboardStyle.Round(g, box, size/2, Checked ? Style.Primary : Style.Muted);
             int pad = LogicalToDeviceUnits(3);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.FillEllipse(Brushes.White, box.X+pad+(Checked ? size : 0), box.Y+pad, size-2*pad-1, size-2*pad-1);
+            g.FillEllipse(Brushes.White, box.X+pad+(int)Math.Round(Style.Darkness*size), box.Y+pad, size-2*pad-1, size-2*pad-1);
         }
         else
         {

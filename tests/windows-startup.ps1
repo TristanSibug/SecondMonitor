@@ -18,6 +18,23 @@ public static class DashboardWindow {
     private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam,
         StringBuilder text, uint flags, uint timeout, out IntPtr result);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Bounds { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out Bounds rect);
+
+    public static Bounds Position(IntPtr control) {
+        if (!GetWindowRect(control, out Bounds rect)) throw new Exception("Cannot measure dashboard control");
+        return rect;
+    }
+
+    public static void WheelDown(IntPtr window) {
+        // WM_MOUSEWHEEL, one notch down
+        if (SendMessageTimeout(window, 0x020A, new IntPtr(-120 << 16), null, 2, 3000, out _) == IntPtr.Zero)
+            throw new Exception("Dashboard did not respond to mouse wheel");
+    }
+
     public static IntPtr Find(IntPtr window, string caption) {
         IntPtr match = IntPtr.Zero;
         EnumChildWindows(window, (handle, unused) => {
@@ -71,14 +88,31 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
         [DashboardWindow]::Click($theme)
         $advanced = [DashboardWindow]::Find($window, 'Advanced settings')
         if ($advanced -eq [IntPtr]::Zero) { throw 'Missing Advanced settings button' }
+        $before = [DashboardWindow]::Position($advanced)
         [DashboardWindow]::Click($advanced)
-        if ([DashboardWindow]::Find($window, 'Adaptive bitrate (reconnects)') -eq [IntPtr]::Zero) {
-            throw 'Adaptive bitrate checkbox did not appear'
+        foreach ($caption in 'Streaming', 'Tablet input', 'Startup and tray', 'Tablet app and power', 'Adaptive bitrate (reconnects)') {
+            if ([DashboardWindow]::Find($window, $caption) -eq [IntPtr]::Zero) { throw "Missing $caption" }
+        }
+        if ([DashboardWindow]::Position($advanced).Left -ne $before.Left) {
+            throw 'Opening Advanced settings shifted the left margin'
+        }
+        [DashboardWindow]::WheelDown($window)
+        Start-Sleep -Milliseconds 400
+        $scrolled = [DashboardWindow]::Position($advanced)
+        if ($scrolled.Top -ge $before.Top -or $scrolled.Left -ne $before.Left) {
+            throw 'Wheel did not scroll vertically with a stable margin'
         }
         [DashboardWindow]::Click($advanced)
         if ([DashboardWindow]::Find($window, 'Adaptive bitrate (reconnects)') -ne [IntPtr]::Zero) {
             throw 'Advanced settings did not collapse'
         }
+        $log = [DashboardWindow]::Find($window, 'Activity log')
+        [DashboardWindow]::Click($log)
+        Start-Sleep -Milliseconds 300
+        if ([DashboardWindow]::Position($advanced).Left -ne $before.Left) {
+            throw 'Opening the activity log shifted the left margin'
+        }
+        [DashboardWindow]::Click($log)
         [DashboardWindow]::Click($theme)
         Write-Host "PASS $Path opened $($program.MainWindowTitle) and exercised the theme switch and Advanced settings"
         if (!$program.CloseMainWindow() -or !$program.WaitForExit(10000) -or $program.ExitCode -ne 0) {

@@ -44,7 +44,7 @@ partial class MainForm
         working = true;
         quality.SelectedIndex = 0;
         settings.Preset = VideoPreset.Custom;
-        advanced.Enabled = inputOptions.Enabled = resolutionBox.Enabled = applyResButton.Enabled = fpsBox.Enabled = false;
+        advanced.Enabled = resolutionBox.Enabled = applyResButton.Enabled = fpsBox.Enabled = false;
         UpdateMonitorControls();
         statusLabel.Text = "Testing video settings…";
         try

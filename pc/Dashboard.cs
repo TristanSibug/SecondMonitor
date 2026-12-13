@@ -8,7 +8,6 @@ using System.Windows.Forms;
 partial class MainForm
 {
     readonly Panel advanced = new Panel();
-    readonly Panel inputOptions = new Panel();
     readonly FlowLayoutPanel dashboard = new FlowLayoutPanel();
     readonly Label tabletLabel = new Label { AutoEllipsis = true };
     readonly ListBox setupList = new ListBox { Size = new Size(544,110), HorizontalScrollbar = true, Visible = false, BorderStyle = BorderStyle.None };
@@ -78,17 +77,7 @@ partial class MainForm
         map.AccessibleName = "Windows display arrangement";
         map.Paint += DrawScreens;
         monitorBox.SelectedIndexChanged += (_,_) => map.Invalidate();
-        advanced.Size = new Size(544,466);
-        inputOptions.Location = new Point(0,376);
-        inputOptions.Size = new Size(544,90);
         advanced.Margin = new Padding(0,10,0,0);
-        inputOptions.Margin = Padding.Empty;
-        knownTablet = AddCheck(inputOptions, "Start on saved tablet connection",278,60);
-        keyboard = AddCheck(inputOptions, "Allow tablet keyboard text",0,60);
-        displayOnly = AddCheck(inputOptions, "Display only (disable input)",0,0);
-        rightClick = AddCheck(inputOptions, "Long press for right click",278,0);
-        fallback = AddCheck(inputOptions, "Allow automatic fallback",0,30);
-        adaptive = AddCheck(inputOptions, "Adaptive bitrate (reconnects)",278,30);
         displayOnly.CheckedChanged += (_,_) => touchCheck.Enabled = !displayOnly.Checked && !isRunningNow;
         optionHelp.SetToolTip(rightClick, "In mouse mode, hold still for 600 ms and release for a right click.");
         optionHelp.SetToolTip(fallback, "After repeated startup failures try Standard capture, then CPU encoding, for this session.");
@@ -108,7 +97,6 @@ partial class MainForm
             expand.Invalidate();
         };
         dashboard.Controls.Add(advanced);
-        advanced.Controls.Add(inputOptions);
         advanced.Visible = false;
         dashboard.Controls.Add(actionsRow);
         statsLabel.Size = new Size(544,24);
@@ -131,7 +119,7 @@ partial class MainForm
         dark = AddCheck(footer, "Dark theme",384,13);
         dark.Width = 160;
         ((DashboardCheck)dark).Switch = true;
-        dark.CheckedChanged += (_,_) => ApplyTheme();
+        dark.CheckedChanged += (_,_) => ChangeTheme();
         logBox.Margin = new Padding(0,8,0,0);
         dashboard.Controls.Add(logBox);
         ShowLog(false);
@@ -142,10 +130,18 @@ partial class MainForm
         ResumeLayout(true);
         var workArea = Screen.FromControl(this).WorkingArea;
         Size = new Size(Math.Min(Width, workArea.Width), Math.Min(Height, workArea.Height));
-        SizeChanged += (_,_) => {
-            if (WindowState != FormWindowState.Minimized)
-                dashboard.Left = AutoScrollPosition.X + Math.Max(0,(ClientSize.Width-dashboard.Width)/2);
-        };
+        // Center within the full window. AutoScroll subtracts the scrollbar from
+        // ClientSize when a section opens, even though the window did not resize.
+        void PositionDashboard()
+        {
+            if (WindowState == FormWindowState.Minimized) return;
+            int bar = SystemInformation.VerticalScrollBarWidth;
+            int space = ClientSize.Width + (VScroll ? bar : 0) - dashboard.Width;
+            dashboard.Left = AutoScrollPosition.X + Math.Max(0, Math.Min(space / 2, space - bar));
+        }
+        PositionDashboard();
+        SizeChanged += (_,_) => PositionDashboard();
+        InitializeMotion();
     }
 
     void ShowLog(bool show)
@@ -153,7 +149,7 @@ partial class MainForm
         logBox.Visible = show;
         logToggle.Expanded = show;
         logToggle.Invalidate();
-        if (show) ScrollControlIntoView(logBox);
+        if (show) Reveal(logBox);
     }
 
     void DrawScreens(object sender, PaintEventArgs e)
@@ -192,26 +188,36 @@ partial class MainForm
         }
     }
 
-    void ApplyTheme()
+    void ApplyTheme() => ApplyTheme(dark.Checked ? 1 : 0);
+
+    void ApplyTheme(double darkness)
     {
-        style = dark.Checked ? new DashboardStyle(true) : DashboardStyle.Light;
+        style = darkness == 0 ? DashboardStyle.Light :
+            darkness == 1 ? DashboardStyle.Dark : new DashboardStyle(darkness);
+        // Plain labels and panels inherit the form colors. Only override fields
+        // that use a different surface or have custom drawing.
+        BackColor = style.Canvas;
+        ForeColor = style.Ink;
         void Apply(Control c)
         {
-            c.BackColor = style.Canvas;
-            c.ForeColor = style.Ink;
-            if (c is DashboardButton button) button.Style = style;
-            if (c is DashboardCombo combo) combo.Style = style;
-            if (c is DashboardCheck check) check.Style = style;
-            if (c is NumericUpDown or TextBox or ListBox)
+            switch (c)
             {
-                c.BackColor = style.Surface;
-                return;
+                case DashboardButton button: button.Style = style; break;
+                case DashboardCombo combo: combo.Style = style; break;
+                case DashboardCheck check: check.Style = style; break;
+                case NumericUpDown or TextBox or ListBox:
+                    c.BackColor = style.Surface;
+                    c.ForeColor = style.Ink;
+                    break;
+                default:
+                    foreach (Control child in c.Controls) Apply(child);
+                    break;
             }
-            foreach (Control child in c.Controls) Apply(child);
         }
-        Apply(this);
+        Apply(dashboard);
         tabletLabel.ForeColor = statsLabel.ForeColor = style.Muted;
-        tools.ContextMenuStrip.Renderer = new DashboardMenu(style);
+        if (darkness == 0 || darkness == 1)
+            tools.ContextMenuStrip.Renderer = new DashboardMenu(style);
         Invalidate(true);
     }
 
