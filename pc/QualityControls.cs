@@ -5,16 +5,14 @@ using System.Windows.Forms;
 
 partial class MainForm
 {
-    readonly ComboBox quality = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Quality" };
+    ComboBox quality;
     bool applyingPreset;
 
     void BuildQualityControls(Panel basic)
     {
-        AddLabel(basic, "Quality:", 110);
-        quality.SetBounds(250,106,294,24);
+        quality = AddList(basic, "Quality", 3);
         quality.Items.AddRange(new[] { "Custom", "Low latency", "Balanced", "High quality" });
         quality.SelectedIndex = 0;
-        basic.Controls.Add(quality);
         optionHelp.SetToolTip(quality, "Tests video capture and encoding locally. Resolution changes when you start or apply.");
     }
 

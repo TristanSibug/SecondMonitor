@@ -36,7 +36,7 @@ public static class DashboardWindow {
     public static void Click(IntPtr button) {
         IntPtr result;
         if (SendMessageTimeout(button, 0x00F5, IntPtr.Zero, null, 2, 3000, out result) == IntPtr.Zero)
-            throw new Exception("Advanced settings did not respond to BM_CLICK");
+            throw new Exception("Dashboard control did not respond to BM_CLICK");
     }
 }
 '@
@@ -51,22 +51,36 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
             if ($program.HasExited) { throw "$Path exited during startup with code $($program.ExitCode)" }
             $window = $program.MainWindowHandle
             if ($window -ne [IntPtr]::Zero -and $program.MainWindowTitle -like 'Second Monitor v*') {
-                if ([DashboardWindow]::Find($window, 'Quality:') -ne [IntPtr]::Zero) { break }
+                if ([DashboardWindow]::Find($window, 'Quality') -ne [IntPtr]::Zero) { break }
             }
         } while ([DateTime]::UtcNow -lt $deadline)
-        if ($window -eq [IntPtr]::Zero -or [DashboardWindow]::Find($window, 'Quality:') -eq [IntPtr]::Zero) {
+        if ($window -eq [IntPtr]::Zero -or [DashboardWindow]::Find($window, 'Quality') -eq [IntPtr]::Zero) {
             throw "No visible Quality control in $Path. Window title was '$($program.MainWindowTitle)'"
         }
         if (($program.MainWindowTitle -match 'Local build [0-9a-f]{8}') -ne $LocalBuild) {
             throw "Unexpected build identity: $($program.MainWindowTitle)"
         }
-        $advanced = [DashboardWindow]::Find($window, '+ Advanced settings')
+        foreach ($caption in 'Tablet and tools', 'Start streaming', 'Activity log') {
+            if ([DashboardWindow]::Find($window, $caption) -eq [IntPtr]::Zero) { throw "Missing $caption" }
+        }
+        if ([DashboardWindow]::Find($window, 'Stop streaming') -ne [IntPtr]::Zero) {
+            throw 'Idle dashboard showed both streaming actions'
+        }
+        $theme = [DashboardWindow]::Find($window, 'Dark theme')
+        if ($theme -eq [IntPtr]::Zero) { throw 'Missing theme switch' }
+        [DashboardWindow]::Click($theme)
+        $advanced = [DashboardWindow]::Find($window, 'Advanced settings')
         if ($advanced -eq [IntPtr]::Zero) { throw 'Missing Advanced settings button' }
         [DashboardWindow]::Click($advanced)
         if ([DashboardWindow]::Find($window, 'Adaptive bitrate (reconnects)') -eq [IntPtr]::Zero) {
             throw 'Adaptive bitrate checkbox did not appear'
         }
-        Write-Host "PASS $Path opened $($program.MainWindowTitle) and expanded Advanced settings"
+        [DashboardWindow]::Click($advanced)
+        if ([DashboardWindow]::Find($window, 'Adaptive bitrate (reconnects)') -ne [IntPtr]::Zero) {
+            throw 'Advanced settings did not collapse'
+        }
+        [DashboardWindow]::Click($theme)
+        Write-Host "PASS $Path opened $($program.MainWindowTitle) and exercised the theme switch and Advanced settings"
         if (!$program.CloseMainWindow() -or !$program.WaitForExit(10000) -or $program.ExitCode -ne 0) {
             throw "$Path failed to close cleanly"
         }

@@ -11,63 +11,84 @@ partial class MainForm
     readonly Panel inputOptions = new Panel();
     readonly FlowLayoutPanel dashboard = new FlowLayoutPanel();
     readonly Label tabletLabel = new Label { AutoEllipsis = true };
-    readonly ListBox setupList = new ListBox { Size = new Size(536,110), HorizontalScrollbar = true, Visible = false };
-    readonly Button logToggle = new Button();
+    readonly ListBox setupList = new ListBox { Size = new Size(544,110), HorizontalScrollbar = true, Visible = false, BorderStyle = BorderStyle.None };
+    readonly DashboardButton logToggle = new(ButtonKind.Disclosure) { Text = "Activity log" };
+    readonly DashboardButton tools = new(ButtonKind.Menu) { Text = "Tablet and tools" };
+    const string LiveStatus = "Streaming to tablet";
+    DashboardStyle style = DashboardStyle.Light;
     CheckBox knownTablet, keyboard, displayOnly, fallback, adaptive, dark, rightClick;
 
     void BuildDashboard()
     {
+        SuspendLayout();
+        Font = new Font("Segoe UI", 10);
         AutoScroll = true;
-        ClientSize = new Size(586, Math.Min(650, Screen.FromControl(this).WorkingArea.Height - 60));
+        ClientSize = new Size(592, Math.Min(590, Screen.FromControl(this).WorkingArea.Height - 60));
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
         dashboard.FlowDirection = FlowDirection.TopDown;
         dashboard.WrapContents = false;
         dashboard.AutoSize = true;
         dashboard.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        dashboard.Location = new Point(8,8);
-        Panel Row(int height)
+        dashboard.Location = new Point(24,18);
+        dashboard.Padding = new Padding(0,0,0,12);
+        Panel Row(int height, int after = 0)
         {
-            Panel panel = new Panel { Width = 552, Height = height };
+            Panel panel = new Panel { Width = 544, Height = height, Margin = new Padding(0,0,0,after) };
             dashboard.Controls.Add(panel);
             return panel;
         }
-        Button ActionButton(Control row, int x, int width, string label, EventHandler click)
-        {
-            Button button = new Button { Text = label };
-            button.SetBounds(x,0,width,32);
-            row.Controls.Add(button);
-            button.Click += click;
-            return button;
-        }
-        var basic = new Panel { Width = 552, Height = 142 };
-        var actionsRow = new Panel { Width = 552, Height = 36 };
+        var header = Row(62);
+        var map = Row(150,16);
+        var basic = Row(168,6);
+        var actionsRow = new Panel { Width = 544, Height = 40, Margin = new Padding(0,12,0,0) };
         BuildControls(basic,actionsRow);
         BuildQualityControls(basic);
-        var header = Row(46);
-        statusLabel.SetBounds(12,2,328,21);
-        tabletLabel.SetBounds(12,24,520,20);
+        statusLabel.SetBounds(20,0,356,28);
+        statusLabel.Font = new Font("Segoe UI Semibold", 12);
+        tabletLabel.SetBounds(0,30,380,24);
+        tabletLabel.Font = new Font("Segoe UI", 9.5f);
+        tabletLabel.Visible = false;
+        tabletLabel.TextChanged += (_,_) => {
+            tabletLabel.Visible = tabletLabel.Text.Length > 0;
+            statusLabel.Top = tabletLabel.Text.Length == 0 ? header.LogicalToDeviceUnits(10) : 0;
+            header.Invalidate();
+        };
+        statusLabel.TextChanged += (_,_) => header.Invalidate();
+        header.Paint += (_, e) => {
+            int d = header.LogicalToDeviceUnits(10);
+            using var brush = new SolidBrush(statusLabel.Text == LiveStatus ? style.Live : style.Muted);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillEllipse(brush, 2, statusLabel.Top + (statusLabel.Height-d)/2, d,d);
+        };
+        statusLabel.Top = 10;
         header.Controls.Add(statusLabel);
         header.Controls.Add(tabletLabel);
-        var tools = ActionButton(header,344,196,"Tablet and tools ▾", ShowTools);
-        tools.ContextMenuStrip = new ContextMenuStrip();
+        tools.SetBounds(388,6,156,36);
+        header.Controls.Add(tools);
+        tools.Click += ShowTools;
+        tools.ContextMenuStrip = new ContextMenuStrip { ShowImageMargin = false, Font = Font };
         string[] actions = { "Identify tablet", "Test Windows touch", "Match tablet resolution", "Save device profile",
             "Load device profile", "Install bundled APK…", "Test encoders and recommend", "Export diagnostics…" };
         foreach (string action in actions)
-            tools.ContextMenuStrip.Items.Add(action,null,async (_,_) => await ToolAction(action));
-        var map = Row(126);
+        {
+            var item = tools.ContextMenuStrip.Items.Add(action,null,async (_,_) => await ToolAction(action));
+            item.Padding = new Padding(10,6,10,6);
+        }
         map.AccessibleName = "Windows display arrangement";
         map.Paint += DrawScreens;
         monitorBox.SelectedIndexChanged += (_,_) => map.Invalidate();
-        dashboard.Controls.Add(basic);
-        advanced.Size = new Size(552,314);
-        inputOptions.Size = new Size(552,80);
-        knownTablet = AddCheck(inputOptions, "Start on saved tablet connection",282,52);
-        keyboard = AddCheck(inputOptions, "Allow tablet keyboard text",16,52);
-        displayOnly = AddCheck(inputOptions, "Display only (disable input)",16,0);
-        rightClick = AddCheck(inputOptions, "Long press for right click",282,0);
-        fallback = AddCheck(inputOptions, "Allow automatic fallback",16,26);
-        adaptive = AddCheck(inputOptions, "Adaptive bitrate (reconnects)",282,26);
+        advanced.Size = new Size(544,466);
+        inputOptions.Location = new Point(0,376);
+        inputOptions.Size = new Size(544,90);
+        advanced.Margin = new Padding(0,10,0,0);
+        inputOptions.Margin = Padding.Empty;
+        knownTablet = AddCheck(inputOptions, "Start on saved tablet connection",278,60);
+        keyboard = AddCheck(inputOptions, "Allow tablet keyboard text",0,60);
+        displayOnly = AddCheck(inputOptions, "Display only (disable input)",0,0);
+        rightClick = AddCheck(inputOptions, "Long press for right click",278,0);
+        fallback = AddCheck(inputOptions, "Allow automatic fallback",0,30);
+        adaptive = AddCheck(inputOptions, "Adaptive bitrate (reconnects)",278,30);
         displayOnly.CheckedChanged += (_,_) => touchCheck.Enabled = !displayOnly.Checked && !isRunningNow;
         optionHelp.SetToolTip(rightClick, "In mouse mode, hold still for 600 ms and release for a right click.");
         optionHelp.SetToolTip(fallback, "After repeated startup failures try Standard capture, then CPU encoding, for this session.");
@@ -77,80 +98,121 @@ partial class MainForm
         optionHelp.SetToolTip(gpuOutputBox, "Use -1 to match the selected Windows display automatically.");
         optionHelp.SetToolTip(encoderBox, "Test hardware support from Tablet and tools before choosing a GPU encoder.");
         optionHelp.SetToolTip(captureBox, "Standard works across adapters. GPU uses DirectX desktop duplication.");
-        var expandRow = Row(34);
-        ActionButton(expandRow,10,262,"+ Advanced settings",(sender,_) => {
-            advanced.Visible = inputOptions.Visible = !advanced.Visible;
-            ((Button)sender).Text = advanced.Visible ? "− Advanced settings" : "+ Advanced settings";
-        });
-        dark = AddCheck(expandRow, "Dark theme",324,5);
-        dark.CheckedChanged += (_,_) => ApplyTheme();
+        var expandRow = Row(36);
+        var expand = new DashboardButton(ButtonKind.Disclosure) { Text = "Advanced settings" };
+        expand.SetBounds(0,0,200,36);
+        expandRow.Controls.Add(expand);
+        expand.Click += (_,_) => {
+            expand.Expanded = !expand.Expanded;
+            advanced.Visible = expand.Expanded;
+            expand.Invalidate();
+        };
         dashboard.Controls.Add(advanced);
-        dashboard.Controls.Add(inputOptions);
-        advanced.Visible = inputOptions.Visible = false;
+        advanced.Controls.Add(inputOptions);
+        advanced.Visible = false;
         dashboard.Controls.Add(actionsRow);
-        startButton.BackColor = Color.FromArgb(26,102,68);
-        startButton.ForeColor = Color.White;
-        statsLabel.Size = new Size(536,22);
+        statsLabel.Size = new Size(544,24);
+        statsLabel.Margin = new Padding(0,10,0,0);
+        statsLabel.Visible = false;
+        statsLabel.TextChanged += (_,_) => statsLabel.Visible = statsLabel.Text.Length != 0;
         dashboard.Controls.Add(statsLabel);
+        setupList.Margin = new Padding(0,10,0,0);
         dashboard.Controls.Add(setupList);
         startButton.Click += (_,_) => setupList.Visible = false;
-        logToggle.Size = new Size(536,32);
+        var footer = Row(44);
+        footer.Margin = new Padding(0,18,0,0);
+        footer.Paint += (_,e) => {
+            using var pen = new Pen(style.Line);
+            e.Graphics.DrawLine(pen,0,0,footer.Width,0);
+        };
+        logToggle.SetBounds(0,8,146,36);
         logToggle.Click += (_,_) => ShowLog(!logBox.Visible);
-        dashboard.Controls.Add(logToggle);
+        footer.Controls.Add(logToggle);
+        dark = AddCheck(footer, "Dark theme",384,13);
+        dark.Width = 160;
+        ((DashboardCheck)dark).Switch = true;
+        dark.CheckedChanged += (_,_) => ApplyTheme();
+        logBox.Margin = new Padding(0,8,0,0);
         dashboard.Controls.Add(logBox);
         ShowLog(false);
         Controls.Add(dashboard);
+        ResumeLayout(true);
+        SizeChanged += (_,_) => {
+            if (WindowState != FormWindowState.Minimized)
+                dashboard.Left = AutoScrollPosition.X + Math.Max(0,(ClientSize.Width-dashboard.Width)/2);
+        };
     }
 
     void ShowLog(bool show)
     {
         logBox.Visible = show;
-        logToggle.Text = show ? "− Activity log" : "+ Activity log";
+        logToggle.Expanded = show;
+        logToggle.Invalidate();
         if (show) ScrollControlIntoView(logBox);
     }
 
     void DrawScreens(object sender, PaintEventArgs e)
     {
+        var panel = (Panel)sender;
+        int gap = panel.LogicalToDeviceUnits(16);
+        var g = e.Graphics;
+        DashboardStyle.Round(g, panel.ClientRectangle, gap*3/4, style.Surface);
+        using var dot = new SolidBrush(style.Line);
+        for (int x = gap; x < panel.Width-4; x += gap)
+            for (int y = gap; y < panel.Height-4; y += gap)
+                g.FillEllipse(dot, x, y, 2, 2);
         if (screens == null) return;
         var active = screens.Where(s => s.Attached && !s.Bounds.IsEmpty).ToArray();
-        if (active.Length == 0) return;
+        if (active.Length == 0)
+        {
+            TextRenderer.DrawText(g, "No active displays", Font, panel.ClientRectangle, style.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
         Rectangle all = active.Select(s => s.Bounds).Aggregate(Rectangle.Union);
-        float scale = Math.Min(510f / all.Width, 112f / all.Height);
-        var panel = (Panel)sender;
-        scale *= panel.Width / 552f;
+        float scale = Math.Min((panel.Width-2f*gap)/all.Width, (panel.Height-2f*gap)/all.Height);
+        using var label = new Font("Segoe UI Semibold", 11);
         for (int i=0; i<screens.Length; i++)
         {
             var s = screens[i];
             if (!s.Attached) continue;
             Rectangle r = Rectangle.Round(new RectangleF((panel.Width-all.Width*scale)/2 + (s.Bounds.X-all.X)*scale,
                 (panel.Height-all.Height*scale)/2 + (s.Bounds.Y-all.Y)*scale,s.Bounds.Width*scale,s.Bounds.Height*scale));
-            r.Inflate(-2,-2);
+            r.Inflate(-gap/8,-gap/8);
             if (r.Width <= 0 || r.Height <= 0) continue;
-            e.Graphics.FillRectangle(i == monitorBox.SelectedIndex ? Brushes.SeaGreen : Brushes.DimGray,r);
-            TextRenderer.DrawText(e.Graphics,"["+i+"]"+(s.Primary ? " Main" : ""),Font,r,Color.White,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            DashboardStyle.Round(g, r, gap/2, i == monitorBox.SelectedIndex ? style.Primary : style.Monitor);
+            string caption = s.Primary && r.Width > 4*gap ? i + "  Main" : i.ToString();
+            TextRenderer.DrawText(g,caption,label,r,Color.White,
+                TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
     }
 
     void ApplyTheme()
     {
-        bool night = dark.Checked;
-        void Style(Control c)
+        style = dark.Checked ? new DashboardStyle(true) : DashboardStyle.Light;
+        void Apply(Control c)
         {
-            if (c == startButton) return;
-            c.BackColor = night ? Color.FromArgb(35,42,41) : Color.FromArgb(245,248,245);
-            c.ForeColor = night ? Color.WhiteSmoke : Color.FromArgb(25,38,34);
-            if (c is Button b) b.FlatStyle = FlatStyle.Flat;
-            if (c is NumericUpDown) return;
-            foreach (Control child in c.Controls) Style(child);
+            c.BackColor = style.Canvas;
+            c.ForeColor = style.Ink;
+            if (c is DashboardButton button) button.Style = style;
+            if (c is DashboardCombo combo) combo.Style = style;
+            if (c is DashboardCheck check) check.Style = style;
+            if (c is NumericUpDown or TextBox or ListBox)
+            {
+                c.BackColor = style.Surface;
+                return;
+            }
+            foreach (Control child in c.Controls) Apply(child);
         }
-        Style(this);
+        Apply(this);
+        tabletLabel.ForeColor = statsLabel.ForeColor = style.Muted;
+        tools.ContextMenuStrip.Renderer = new DashboardMenu(style);
+        Invalidate(true);
     }
 
     void ShowTools(object sender, EventArgs args)
     {
-        Button button = (Button)sender;
-        button.ContextMenuStrip.Show(button,0,button.Height);
+        tools.ContextMenuStrip.Show(tools, new Point(tools.Width,tools.Height+4), ToolStripDropDownDirection.BelowLeft);
     }
     bool polling, requireDetach;
     long nextPoll;

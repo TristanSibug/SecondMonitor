@@ -162,10 +162,10 @@ partial class MainForm : Form
         engine.Log += delegate (string message) { RunOnUi(delegate { AppendLog(message); }); };
         engine.Status += message => RunOnUi(() =>
         {
-            statusLabel.Text = message;
-            statusLabel.ForeColor = message.Contains("streaming") ? (dark.Checked ? Color.LightGreen : Color.DarkGreen) : ForeColor;
+            bool streaming = message == "Tablet connected - streaming";
+            statusLabel.Text = streaming ? LiveStatus : message;
             trayIcon.Text = "Second Monitor • " + message;
-            if (!message.Contains("streaming")) statsLabel.Text = "";
+            if (!streaming) statsLabel.Text = "";
         });
         engine.Stats += delegate (string message) { RunOnUi(delegate { statsLabel.Text = message; }); };
 
@@ -220,140 +220,145 @@ partial class MainForm : Form
     // ==================================================================
     void BuildControls(Panel basic, Panel actionsRow)
     {
-        // Each row: a label on the left (x = 16) and its control on the right (x = 250).
-
-        AddLabel(basic, "Monitor to send to the tablet:", 8);
-        monitorBox = new ComboBox();
-        monitorBox.DropDownStyle = ComboBoxStyle.DropDownList; // pick from the list only
-        monitorBox.SetBounds(250, 4, 220, 24);
-        basic.Controls.Add(monitorBox);
-
-        refreshButton = new Button();
-        refreshButton.Text = "Refresh";
-        refreshButton.SetBounds(478, 3, 66, 26);
+        monitorBox = AddList(basic, "Display", 0, 260);
+        monitorBox.DropDownWidth = 360;
+        refreshButton = new DashboardButton { Text = "Refresh" };
+        refreshButton.SetBounds(456, 0, 88, 34);
         refreshButton.Click += delegate { RefreshMonitors(); };
         basic.Controls.Add(refreshButton);
 
-        AddLabel(basic, "Monitor resolution:", 42);
-        resolutionBox = new ComboBox();
-        resolutionBox.DropDownStyle = ComboBoxStyle.DropDownList;
-        resolutionBox.SetBounds(250, 38, 220, 24);
-        basic.Controls.Add(resolutionBox);
-
-        applyResButton = new Button();
-        applyResButton.Text = "Apply";
-        applyResButton.SetBounds(478, 37, 66, 26);
+        resolutionBox = AddList(basic, "Resolution", 1, 260);
+        applyResButton = new DashboardButton { Text = "Apply" };
+        applyResButton.SetBounds(456, 44, 88, 34);
         applyResButton.Click += delegate { ApplySelectedResolution(); };
         basic.Controls.Add(applyResButton);
+        fpsBox = AddNumber(basic, "Frames per second", 2, 10, 120, 5);
 
-        AddLabel(advanced, "Video encoder:", 8);
-        encoderBox = new ComboBox();
-        encoderBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        encoderBox = AddList(advanced, "Video encoder", 0);
         encoderBox.Items.AddRange(EncoderNames);
-        encoderBox.SetBounds(250, 4, 294, 24);
-        advanced.Controls.Add(encoderBox);
-
-        AddLabel(advanced, "Screen capture:", 42);
-        captureBox = new ComboBox();
-        captureBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        captureBox = AddList(advanced, "Screen capture", 1);
         captureBox.Items.Add("Standard (CPU capture, most compatible)");
         captureBox.Items.Add("GPU capture (experimental, lightest)");
-        captureBox.SetBounds(250, 38, 294, 24);
-        advanced.Controls.Add(captureBox);
+        bitrateBox = AddNumber(advanced, "Bitrate (kbit/s)", 2, 1000, 50000, 1000);
+        threadsBox = AddNumber(advanced, "CPU threads (0 = auto)", 3, 0, 16, 1);
+        gpuOutputBox = AddNumber(advanced, "GPU display (−1 = auto)", 4, -1, 15, 1);
 
-        AddLabel(basic, "Frames per second:", 76);
-        fpsBox = AddNumber(basic, 250, 72, 10, 120, 5);
+        // Tick boxes, in two columns (left x = 0, right x = 278)
+        priorityCheck = AddCheck(advanced, "Lower priority (game gets CPU first)", 0, 226);
+        showFpsCheck = AddCheck(advanced, "Show FPS number", 0, 256);
+        autoOpenCheck = AddCheck(advanced, "Open tablet app automatically", 0, 286);
+        runWithWindowsCheck = AddCheck(advanced, "Run when Windows starts", 0, 316);
+        closeTabletCheck = AddCheck(advanced, "Close tablet app when stopped", 0, 346);
 
-        AddLabel(advanced, "Bitrate (kbit/s):", 76);
-        bitrateBox = AddNumber(advanced, 250, 72, 1000, 50000, 1000);
-
-        AddLabel(advanced, "CPU encoder threads (0 = auto):", 110);
-        threadsBox = AddNumber(advanced, 250, 106, 0, 16, 1);
-
-        AddLabel(advanced, "GPU capture screen number (-1 = auto):", 144);
-        gpuOutputBox = AddNumber(advanced, 250, 140, -1, 15, 1);
-
-        // Tick boxes, in two columns (left x = 16, right x = 282)
-        priorityCheck = AddCheck(advanced, "Lower priority (game gets CPU first)", 16, 176);
-        showFpsCheck = AddCheck(advanced, "Show FPS number", 16, 202);
-        autoOpenCheck = AddCheck(advanced, "Open tablet app automatically", 16, 228);
-        runWithWindowsCheck = AddCheck(advanced, "Run when Windows starts", 16, 254);
-        closeTabletCheck = AddCheck(advanced, "Close tablet app when stopped", 16, 280);
-
-        autoStartCheck = AddCheck(advanced, "Start streaming when opened", 282, 176);
-        startInTrayCheck = AddCheck(advanced, "Start hidden in the tray", 282, 202);
-        closeToTrayCheck = AddCheck(advanced, "Keep running in tray when closed", 282, 228);
-        touchCheck = AddCheck(advanced, "Real touchscreen input (swipe)", 282, 254);
-        pauseAtDisplayTimeoutCheck = AddCheck(advanced, "Pause at Windows display timeout", 282, 280);
+        autoStartCheck = AddCheck(advanced, "Start streaming when opened", 278, 226);
+        startInTrayCheck = AddCheck(advanced, "Start hidden in the tray", 278, 256);
+        closeToTrayCheck = AddCheck(advanced, "Keep running in tray when closed", 278, 286);
+        touchCheck = AddCheck(advanced, "Real touchscreen input (swipe)", 278, 316);
+        pauseAtDisplayTimeoutCheck = AddCheck(advanced, "Pause at Windows display timeout", 278, 346);
         const string pauseHelp = "Pauses streaming when Windows turns off its display.\n" +
             "The tablet follows its own screen timeout. Streaming resumes when the Windows display wakes.";
         pauseAtDisplayTimeoutCheck.AccessibleDescription = pauseHelp;
         optionHelp.SetToolTip(pauseAtDisplayTimeoutCheck, pauseHelp);
 
-        checkSetupButton = new Button();
-        checkSetupButton.Text = "Check setup";
-        checkSetupButton.SetBounds(418, 0, 126, 32);
-        checkSetupButton.Click += OnCheckSetupClicked;
-        actionsRow.Controls.Add(checkSetupButton);
-
-        startButton = new Button();
-        startButton.Text = "Start";
-        startButton.SetBounds(16, 0, 92, 32);
+        startButton = new DashboardButton(ButtonKind.Start) { Text = "Start streaming" };
+        startButton.Font = new Font("Segoe UI Semibold", 10);
+        startButton.SetBounds(0, 0, 168, 40);
         startButton.Click += OnStartClicked;
         actionsRow.Controls.Add(startButton);
 
-        stopButton = new Button();
-        stopButton.Text = "Stop";
-        stopButton.SetBounds(114, 0, 92, 32);
+        stopButton = new DashboardButton(ButtonKind.Stop) { Text = "Stop streaming" };
+        stopButton.Font = startButton.Font;
+        stopButton.SetBounds(0, 0, 168, 40);
         stopButton.Click += OnStopClicked;
         actionsRow.Controls.Add(stopButton);
 
-        monitorToggleButton = new Button();
-        monitorToggleButton.Text = "Connect monitor";
-        monitorToggleButton.SetBounds(212, 0, 200, 32);
+        monitorToggleButton = new DashboardButton { Text = "Connect monitor" };
+        monitorToggleButton.SetBounds(178, 0, 200, 40);
         monitorToggleButton.Click += OnMonitorToggleClicked;
         actionsRow.Controls.Add(monitorToggleButton);
 
-        statusLabel = new Label();
-        statusLabel.Text = "Status: Stopped";
+        checkSetupButton = new DashboardButton { Text = "Check setup" };
+        checkSetupButton.SetBounds(388, 0, 156, 40);
+        checkSetupButton.Click += OnCheckSetupClicked;
+        actionsRow.Controls.Add(checkSetupButton);
 
+        statusLabel = new Label { Text = "Stopped", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
         statsLabel = new Label();
         statsLabel.Text = "";
 
         logBox = new TextBox();
         logBox.Multiline = true;
-        logBox.Size = new Size(536,130);
+        logBox.Size = new Size(544,130);
+        logBox.BorderStyle = BorderStyle.None;
         logBox.ReadOnly = true;
         logBox.ScrollBars = ScrollBars.Vertical;
     }
 
-    // Small helper: adds a text label at the left of a row
-    void AddLabel(Control parent, string text, int y)
+    void AddLabel(Control parent, string text, int row)
     {
-        Label label = new Label();
-        label.Text = text;
-        label.SetBounds(16, y, 230, 20);
+        var label = new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft };
+        label.SetBounds(0, row * 44, 184, 34);
         parent.Controls.Add(label);
     }
 
-    // Small helper: adds a number box (with up/down arrows)
-    NumericUpDown AddNumber(Control parent, int x, int y, int min, int max, int step)
+    ComboBox AddList(Control parent, string text, int row, int width = 356)
     {
-        NumericUpDown box = new NumericUpDown();
-        box.Minimum = min;
-        box.Maximum = max;
-        box.Increment = step;
-        box.SetBounds(x, y, 100, 24);
-        parent.Controls.Add(box);
+        AddLabel(parent, text, row);
+        var list = new DashboardCombo { AccessibleName = text };
+        list.SetBounds(188, row * 44, width, 34);
+        parent.Controls.Add(list);
+        return list;
+    }
+
+    NumericUpDown AddNumber(Control parent, string text, int row, int min, int max, int step)
+    {
+        AddLabel(parent, text, row);
+        var field = new Panel();
+        field.SetBounds(188, row * 44, 120, 34);
+        var box = new NumericUpDown {
+            AccessibleName = text, Minimum = min, Maximum = max, Increment = step, BorderStyle = BorderStyle.None
+        };
+        box.SetBounds(12, 8, 98, 20);
+        // Retain the native spin buttons' repeat and keyboard behavior.
+        foreach (Control child in box.Controls)
+        {
+            if (child is TextBoxBase) continue;
+            child.Paint += (_, e) => {
+                var g = e.Graphics;
+                g.Clear(style.Surface);
+                if (!box.Enabled) return;
+                int x = child.Width/2, y = child.Height/4, r = child.LogicalToDeviceUnits(3);
+                g.TranslateTransform(x,y);
+                g.RotateTransform(180);
+                DashboardStyle.Chevron(g, style.Muted, 0,0,r);
+                g.ResetTransform();
+                DashboardStyle.Chevron(g, style.Muted, x, child.Height-y, r);
+            };
+        }
+        // Windows overrides disabled edit text with system gray, even on dark surfaces.
+        field.Paint += (_, e) => {
+            DashboardStyle.Round(e.Graphics, Rectangle.Inflate(field.ClientRectangle,-1,-1),
+                field.LogicalToDeviceUnits(7), style.Surface, box.ContainsFocus ? style.Accent : null);
+            if (!box.Enabled)
+                TextRenderer.DrawText(e.Graphics, box.Value.ToString(), box.Font,
+                    Rectangle.Inflate(field.ClientRectangle, -field.LogicalToDeviceUnits(10), 0),
+                    style.Muted, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+        };
+        box.EnabledChanged += (_,_) => { box.Visible = box.Enabled; field.Invalidate(); };
+        box.ValueChanged += (_,_) => { if (!box.Enabled) field.Invalidate(); };
+        box.Enter += (_, _) => field.Invalidate();
+        box.Leave += (_, _) => field.Invalidate();
+        field.Controls.Add(box);
+        parent.Controls.Add(field);
         return box;
     }
 
     // Small helper: adds a tick box
     CheckBox AddCheck(Control parent, string text, int x, int y)
     {
-        CheckBox box = new CheckBox();
+        CheckBox box = new DashboardCheck { Cursor = Cursors.Hand };
         box.Text = text;
-        box.SetBounds(x, y, 262, 24);
+        box.SetBounds(x, y, 266, 26);
         parent.Controls.Add(box);
         return box;
     }
@@ -540,7 +545,7 @@ partial class MainForm : Form
         {
             DesktopMonitor s = screens[i];
             string name = "[" + i + "] " + s.DeviceName.Replace("\\\\.\\", "")
-                + "  " + s.Bounds.Width + "x" + s.Bounds.Height;
+                + "  " + s.Bounds.Width + " × " + s.Bounds.Height;
             if (!s.Attached) name += "  (disconnected)";
             if (s.Primary) name += "  (main screen)";
             monitorBox.Items.Add(name);
@@ -831,6 +836,8 @@ partial class MainForm : Form
     void SetRunning(bool isRunning)
     {
         isRunningNow = isRunning;
+        startButton.Visible = !isRunning;
+        stopButton.Visible = isRunning;
         checkSetupButton.Enabled = !isRunning && !checkingSetup;
 
         monitorBox.Enabled = !isRunning;
@@ -976,7 +983,7 @@ partial class MainForm : Form
         stopping = true;
         UpdateMonitorControls();
         UpdateResolutionControls();
-        statusLabel.Text = "Status: Stopping...";
+        statusLabel.Text = "Stopping…";
         try
         {
             await Task.Run(() => StopStreaming(closeTablet));
