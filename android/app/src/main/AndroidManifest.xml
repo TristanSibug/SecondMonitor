@@ -3,8 +3,7 @@
   The manifest is the app's "ID card". It tells Android:
   the app's name, which screen to open first, and what permissions it needs.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.example.secondmonitor">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- We use a network socket (even though it goes through USB), so we need this -->
     <uses-permission android:name="android.permission.INTERNET" />

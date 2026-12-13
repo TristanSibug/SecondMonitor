@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Second Monitor</string>
+    <string name="waiting_for_pc">Waiting for the Windows PC…</string>
+    <string name="reconnecting_to_pc">Reconnecting…</string>
 </resources>

@@ -1,288 +1,376 @@
-// ============================================================================
-// MainActivity  (Tablet side)  --  H.264 version
-//
-// What this app does, in plain English:
-//   1. Opens full screen and keeps the screen awake.
-//   2. In the background it keeps trying to connect to 127.0.0.1:7777.
-//      (Because of "adb reverse", that address secretly leads to the PC
-//       through the USB cable.)
-//   3. When connected, the PC first tells us the video size, then sends
-//      pictures as:  [4 bytes = size][one H.264 picture].
-//   4. We feed each picture to the tablet's video decoder (MediaCodec).
-//      The decoder draws the result straight onto the screen (the Surface).
-//   5. When you touch the screen, we send "D/M/U x y" lines back to the PC
-//      so the PC can move the mouse / click.
-// ============================================================================
 package com.example.secondmonitor;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
+import android.os.Build;
 import android.os.Bundle;
-import android.view.MotionEvent;
-import android.view.SurfaceHolder;
-import android.view.SurfaceView;
-import android.view.View;
-import android.view.WindowManager;
-
-import java.io.BufferedInputStream;
-import java.io.DataInputStream;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import android.os.SystemClock;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.net.*;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
+    private final ExecutorService workers = Executors.newSingleThreadExecutor();
+    private final HashSet<Integer> fingers = new HashSet<>();
+    private SharedPreferences prefs;
+    private FrameLayout root;
+    private SurfaceView surface;
+    private TextView notice, stats;
+    private boolean resumed, ready, streamed, testing;
+    private int videoWidth, videoHeight;
+    private long waitingSince, statsSince;
+    private volatile Connection current;
+    private String issue;
+    private int decoderAttempt;
 
-    // Must match the port in the PC program and in "adb reverse"
-    private static final int PORT = 7777;
+    private static long now() { return SystemClock.elapsedRealtime(); }
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
-    // The view the decoder draws video on
-    private SurfaceView surfaceView;
+    private TextView tag(int gravity) {
+        TextView label = new TextView(this);
+        label.setTextColor(Color.WHITE);
+        label.setBackgroundColor(0xcc182332);
+        label.setPadding(dp(16), dp(8), dp(16), dp(8));
+        label.setVisibility(View.GONE);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-2, -2, gravity);
+        p.topMargin = p.bottomMargin = dp(16);
+        root.addView(label, p);
+        return label;
+    }
 
-    // true while the app is in front; false tells the background thread to stop
-    private volatile boolean running = false;
-
-    // Each time the app comes to the front we start a new background thread.
-    // This number lets an OLD thread notice "I am outdated, stop".
-    private volatile int generation = 0;
-
-    // true only while the drawing surface actually exists (safe to use)
-    private volatile boolean surfaceReady = false;
-
-    // The connection's "output pipe" (used to send touches). null = not connected.
-    private volatile OutputStream outStream = null;
-
-    // The background thread that does all the networking
-    private Thread networkThread;
-
-    // Runs small jobs on ONE other thread. Android does not allow network work
-    // on the main thread, so touches go through this.
-    private final ExecutorService sendExecutor = Executors.newSingleThreadExecutor();
-
-    // ------------------------------------------------------------------
-    // onCreate: runs once when the app starts
-    // ------------------------------------------------------------------
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        // Keep the screen from turning off while we are a monitor
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getPreferences(MODE_PRIVATE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        surface = new SurfaceView(this);
+        surface.getHolder().addCallback(this);
+        surface.setOnTouchListener((view, event) -> { touch(event); return true; });
+        surface.setOnHoverListener((view,event) -> {
+            if (event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS || !prefs.getBoolean("pressure",false))
+                return false;
+            if (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) touch(event);
+            return true;
+        });
+        root.addView(surface);
+        notice = tag(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        stats = tag(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        root.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (r-l != or-ol || b-t != ob-ot) layoutVideo();
+        });
+        setContentView(root);
+        applyOptions();
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::options);
+    }
 
-        // Make a SurfaceView and make it the whole screen content
-        surfaceView = new SurfaceView(this);
-        setContentView(surfaceView);
+    private void layoutVideo() {
+        int w = root.getWidth(), h = root.getHeight();
+        if (videoWidth <= 0 || w <= 0 || h <= 0) return;
+        int mode = prefs.getInt("scale", 0);
+        if (mode != 0) {
+            double x = (double)w/videoWidth, y = (double)h/videoHeight;
+            double scale = mode == 1 ? Math.min(x,y) : Math.max(x,y);
+            w = Math.max(1,(int)Math.round(videoWidth * scale));
+            h = Math.max(1,(int)Math.round(videoHeight * scale));
+        }
+        surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+    }
 
-        // Ask to be told when the surface is created/destroyed (see methods below)
-        surfaceView.getHolder().addCallback(this);
+    private void immersive() {
+        if (Build.VERSION.SDK_INT >= 30 && getWindow().getInsetsController() != null) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        } else surface.setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
 
-        // When the finger touches the view, run our touch code
-        surfaceView.setOnTouchListener(new View.OnTouchListener() {
-            @Override
-            public boolean onTouch(View v, MotionEvent event) {
-                handleTouch(event);
-                return true; // true = "I used this touch"
+    @Override public void onBackPressed() { options(); }
+
+    private void options() {
+        if (testing) { testing = false; stats.setVisibility(View.GONE); return; }
+        releaseTouches();
+        String[] keys = {"displayOnly", "keep", "fps", "portrait", "pen", "pressure", "keyboard"};
+        String[] labels = {"Display only", "Keep waiting after disconnect", "Show video statistics",
+                "Portrait orientation", "Stylus only (ignore fingers)",
+                "Stylus pressure and hover (new PC app)", "Forward external keyboard text"};
+        boolean[] selected = new boolean[keys.length];
+        for (int i=0; i<keys.length; i++) selected[i] = prefs.getBoolean(keys[i], false);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Second Monitor")
+            .setMultiChoiceItems(labels, selected, (d,i,value) -> {
+                prefs.edit().putBoolean(keys[i], value).apply();
+                applyOptions();
+            })
+            .setNeutralButton("Display", (d,i) -> displayOptions())
+            .setNegativeButton("Exit", (d,i) -> finishAndRemoveTask())
+            .setPositiveButton("Done", null).create();
+        dialog.setOnDismissListener(d -> immersive());
+        dialog.show();
+    }
+
+    private SeekBar offsetSlider(LinearLayout parent, String axis) {
+        TextView label = new TextView(this);
+        SeekBar value = new SeekBar(this);
+        value.setMax(100);
+        value.setProgress(50 + prefs.getInt(axis,0));
+        value.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+            public void onProgressChanged(SeekBar bar,int n,boolean user) {
+                label.setText("Touch "+axis+" offset  "+(n-50)+" px");
             }
         });
+        label.setText("Touch "+axis+" offset  "+(value.getProgress()-50)+" px");
+        parent.addView(label);
+        parent.addView(value);
+        return value;
     }
 
-    // Hide the status bar and navigation buttons (full screen "immersive" mode)
-    private void goFullScreen() {
-        surfaceView.setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    private void displayOptions() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20),dp(8),dp(20),dp(8));
+        TextView label = new TextView(this);
+        label.setText("Brightness (0 follows system)");
+        panel.addView(label);
+        SeekBar slider = new SeekBar(this);
+        slider.setProgress(prefs.getInt("brightness", 0));
+        panel.addView(slider);
+        SeekBar xOffset = offsetSlider(panel,"X");
+        SeekBar yOffset = offsetSlider(panel,"Y");
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(panel);
+        Runnable save = () -> {
+            prefs.edit().putInt("brightness", slider.getProgress())
+                .putInt("X",xOffset.getProgress()-50).putInt("Y",yOffset.getProgress()-50).apply();
+            applyOptions();
+        };
+        new AlertDialog.Builder(this).setTitle("Video scaling").setView(scroll)
+            .setSingleChoiceItems(new String[]{"Stretch", "Fit", "Fill"}, prefs.getInt("scale",0),
+                (d,i) -> { prefs.edit().putInt("scale",i).apply(); layoutVideo(); })
+            .setNeutralButton("Test touch", (d,i) -> {
+                save.run();
+                testing = true;
+                stats.setText("Touch the video to test coordinates. Back to finish.");
+                stats.setVisibility(View.VISIBLE);
+            })
+            .setPositiveButton("Apply", (d,i) -> save.run()).setOnDismissListener(d -> immersive()).show();
     }
 
-    // onResume: runs when the app comes to the front. Start networking here.
-    @Override
-    protected void onResume() {
+    private void applyOptions() {
+        setRequestedOrientation(prefs.getBoolean("portrait",false) ?
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        int level = prefs.getInt("brightness",0);
+        p.screenBrightness = level == 0 ? -1f : level/100f;
+        getWindow().setAttributes(p);
+        if (!prefs.getBoolean("fps",false)) stats.setVisibility(View.GONE);
+    }
+
+    @Override protected void onResume() {
         super.onResume();
-        goFullScreen();
+        immersive();
+        resumed = true;
+        start();
+    }
+    @Override protected void onPause() { resumed = false; stop(); super.onPause(); }
+    @Override protected void onDestroy() { workers.shutdownNow(); super.onDestroy(); }
+    @Override public void surfaceCreated(SurfaceHolder h) { ready = true; start(); }
+    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int height) {}
+    @Override public void surfaceDestroyed(SurfaceHolder h) { ready = false; stop(); }
 
-        running = true;
-        generation++;                     // a new "version" of the background thread
-        final int myGeneration = generation;
+    // Only the UI thread changes ownership. Serialize codec teardown and creation.
+    private void start() {
+        if (!resumed || !ready || current != null) return;
+        waitingSince = now();
+        issue = null;
+        connect();
+        root.postDelayed(check, 500);
+    }
+    private void stop() {
+        root.removeCallbacks(check);
+        root.removeCallbacks(retry);
+        testing = false;
+        Connection old = current;
+        current = null;
+        if (old != null) old.close();
+        fingers.clear();
+        notice.setVisibility(View.GONE);
+        stats.setVisibility(View.GONE);
+    }
+    private final Runnable retry = this::connect;
+    private void connect() {
+        if (!ready || !resumed || current != null || isFinishing()) return;
+        Connection next = new Connection();
+        current = next;
+        statsSince = now();
+        workers.execute(next);
+    }
 
-        networkThread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                networkLoop(myGeneration);
+    private final Runnable check = new Runnable() {
+        @Override public void run() {
+            long time = now();
+            Connection c = current;
+            if (c != null && time-c.lastFrame >= StreamState.STALL_MS) {
+                if (c.received && !c.playing) c.codecError = true;
+                c.close();
             }
-        });
-        networkThread.start();
-    }
-
-    // onPause: runs when the app leaves the front. Stop networking.
-    @Override
-    protected void onPause() {
-        super.onPause();
-        running = false; // tells networkLoop to finish
-        if (networkThread != null) {
-            networkThread.interrupt();
+            if (waitingSince != 0) {
+                StreamState.Notice state = StreamState.notice(streamed, time-waitingSince, prefs.getBoolean("keep",false));
+                if (state == StreamState.Notice.CLOSE) { stop(); finishAndRemoveTask(); return; }
+                if (state != StreamState.Notice.NONE) {
+                    notice.setText(state == StreamState.Notice.RECONNECTING ? getString(R.string.reconnecting_to_pc)
+                        : issue != null ? issue : getString(R.string.waiting_for_pc));
+                    notice.setVisibility(View.VISIBLE);
+                }
+            } else if (c != null && time-statsSince >= 1000 && !testing && prefs.getBoolean("fps",false)) {
+                int fps = (int)(c.frames.getAndSet(0)*1000L/(time-statsSince));
+                statsSince = time;
+                stats.setText(videoWidth+" × "+videoHeight+"   "+fps+" FPS   "+c.dropped.get()+" skipped");
+                stats.setVisibility(View.VISIBLE);
+            }
+            root.postDelayed(this,500);
         }
-    }
+    };
 
-    // Is the background thread with this generation number still wanted?
-    private boolean isActive(int myGeneration) {
-        return running && myGeneration == generation;
-    }
+    private final class Connection implements Runnable {
+        final Socket socket = new Socket();
+        final StreamState.InputQueue queue = new StreamState.InputQueue();
+        final AtomicInteger frames = new AtomicInteger(), dropped = new AtomicInteger();
+        volatile long lastFrame = now();
+        volatile boolean playing, received;
+        boolean goodbye;
+        volatile boolean codecError;
 
-    // ------------------------------------------------------------------
-    // networkLoop: connect, read pictures, decode them. Repeat forever.
-    // ------------------------------------------------------------------
-    private void networkLoop(int myGeneration) {
-        // A reusable memory area for one incoming picture
-        byte[] buffer = new byte[512 * 1024];
+        void close() {
+            queue.close();
+            try { socket.close(); } catch (IOException ignored) {}
+        }
+        void writeInput() {
+            try {
+                OutputStream out = socket.getOutputStream();
+                String batch;
+                while ((batch = queue.take()) != null) out.write(batch.getBytes(StandardCharsets.US_ASCII));
+            } catch (IOException | InterruptedException e) { close(); }
+        }
 
-        // Safety net: if the PC was connected and then disappears (shut down, program closed,
-        // cable pulled) and does not come back, close the app instead of staying frozen.
-        boolean everConnected = false; // true once we have connected to the PC at least once
-        long lostSince = 0;            // when the connection was lost (0 = not lost right now)
-
-        while (isActive(myGeneration)) {
-            Socket socket = null;
+        void drain(MediaCodec decoder, int width, int height) {
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            try {
+                while (!socket.isClosed()) {
+                    int index = decoder.dequeueOutputBuffer(info, 10000);
+                    if (index < 0) continue;
+                    int next;
+                    while (!socket.isClosed() && (next = decoder.dequeueOutputBuffer(info,0)) >= 0) {
+                        decoder.releaseOutputBuffer(index,false);
+                        dropped.incrementAndGet();
+                        index = next;
+                    }
+                    decoder.releaseOutputBuffer(index,true);
+                    lastFrame = now();
+                    frames.incrementAndGet();
+                    if (!playing) {
+                        playing = true;
+                        runOnUiThread(() -> {
+                            if (current != this || socket.isClosed()) return;
+                            videoWidth = width;
+                            videoHeight = height;
+                            layoutVideo();
+                            streamed = true;
+                            waitingSince = 0;
+                            notice.setVisibility(View.GONE);
+                        });
+                    }
+                }
+            } catch (RuntimeException e) { codecError = true; close(); }
+        }
+        @Override public void run() {
             MediaCodec decoder = null;
-            Thread outputThread = null;
-
+            Thread output = null;
             try {
-                // Wait until the drawing surface exists
-                while (isActive(myGeneration) && !surfaceReady) {
-                    Thread.sleep(50);
-                }
-                if (!isActive(myGeneration)) return;
-
-                // Try to connect (wait at most 2 seconds)
-                socket = new Socket();
-                socket.connect(new InetSocketAddress("127.0.0.1", PORT), 2000);
-                socket.setTcpNoDelay(true); // send touches immediately
-                everConnected = true;       // we reached the PC
-                lostSince = 0;
-
-                // Remember the output pipe so touches can use it
-                outStream = socket.getOutputStream();
-
-                // Wrap the input so we can use readInt() and readFully()
-                DataInputStream in = new DataInputStream(
-                        new BufferedInputStream(socket.getInputStream(), 256 * 1024));
-
-                // The PC first tells us the video size
-                int videoWidth = in.readInt();
-                int videoHeight = in.readInt();
-
-                long pictureNumber = 0;
-
-                // Keep reading pictures until something breaks
-                while (isActive(myGeneration)) {
-                    // 1) read the 4-byte size
-                    int length = in.readInt();
-
-                    // A size of -1 is the PC saying goodbye (it is shutting down or was told
-                    // to close us). Stop for good and close the app.
-                    if (length == -1) {
-                        closeApp();
-                        return;
-                    }
-
-                    // Sanity check so a bad number cannot crash us
-                    if (length <= 0 || length > 20 * 1024 * 1024) {
-                        throw new IOException("Bad picture size: " + length);
-                    }
-
-                    // 2) if our buffer is too small, make a bigger one
-                    if (length > buffer.length) {
-                        buffer = new byte[length];
-                    }
-
-                    // 3) read exactly 'length' bytes (one H.264 picture)
-                    in.readFully(buffer, 0, length);
-
-                    // 4) the first picture contains the decoder settings (SPS/PPS).
-                    //    Use them to create and start the decoder.
+                socket.connect(new InetSocketAddress("127.0.0.1",7777),2000);
+                socket.setTcpNoDelay(true);
+                socket.setSoTimeout(StreamState.STALL_MS);
+                DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(),256*1024));
+                int width = in.readInt(), height = in.readInt();
+                StreamState.dimensions(width,height);
+                new Thread(this::writeInput,"tablet-input").start();
+                byte[] data = new byte[256*1024];
+                while (!socket.isClosed()) {
+                    int length = StreamState.frameSize(in.readInt());
+                    if (length == -1) { goodbye = true; break; }
+                    if (length > data.length) data = new byte[length];
+                    in.readFully(data,0,length);
+                    received = true;
                     if (decoder == null) {
-                        decoder = createDecoder(buffer, length, videoWidth, videoHeight);
-                        outputThread = startOutputThread(decoder, myGeneration);
+                        try { decoder = createDecoder(data,length,width,height); }
+                        catch (IOException e) { codecError = true; throw e; }
+                        MediaCodec active = decoder;
+                        output = new Thread(() -> drain(active,width,height),"tablet-video");
+                        output.start();
                     }
-
-                    // 5) give the picture to the decoder
-                    feedDecoder(decoder, buffer, length, pictureNumber, myGeneration);
-                    pictureNumber++;
+                    int index;
+                    do {
+                        if (socket.isClosed()) return;
+                        index = decoder.dequeueInputBuffer(10000);
+                    } while (index < 0);
+                    ByteBuffer input = decoder.getInputBuffer(index);
+                    if (input == null || input.capacity() < length) { codecError = true; return; }
+                    input.clear();
+                    input.put(data,0,length);
+                    decoder.queueInputBuffer(index,0,length,System.nanoTime()/1000,0);
                 }
-            } catch (Exception e) {
-                // Could not connect, the cable was unplugged, or the decoder failed.
-                // Just fall through and try again in a moment.
-            } finally {
-                outStream = null;
-
-                // Stop the thread that collects decoded pictures
-                if (outputThread != null) {
-                    outputThread.interrupt();
-                    try { outputThread.join(300); } catch (InterruptedException ignored) { }
-                }
-
-                // Shut down and free the decoder
+            } catch (IOException e) {
+                // A missing tunnel, interrupted frame or unplugged cable triggers retry.
+            } catch (RuntimeException e) { codecError = true; }
+            finally {
+                close();
+                if (output != null) try { output.join(500); } catch (InterruptedException ignored) {}
                 if (decoder != null) {
-                    try { decoder.stop(); } catch (Exception ignored) { }
-                    try { decoder.release(); } catch (Exception ignored) { }
+                    try { decoder.stop(); } catch (RuntimeException ignored) {}
+                    try { decoder.release(); } catch (RuntimeException ignored) {}
                 }
-
-                if (socket != null) {
-                    try { socket.close(); } catch (IOException ignored) { }
-                }
-            }
-
-            // The connection is gone. Note when that started; if the PC does not come back
-            // within 10 seconds, close the app.
-            if (everConnected) {
-                long now = System.currentTimeMillis();
-                if (lostSince == 0) lostSince = now;
-                if (now - lostSince > 10000) {
-                    closeApp();
-                    return;
-                }
-            }
-
-            // Wait one second before trying to connect again
-            try {
-                Thread.sleep(1000);
-            } catch (InterruptedException e) {
-                return; // we were asked to stop
+                runOnUiThread(() -> {
+                    if (current != this) return;
+                    current = null;
+                    fingers.clear();
+                    if (goodbye) { stop(); finishAndRemoveTask(); return; }
+                    if (waitingSince == 0) waitingSince = now();
+                    if (codecError) {
+                        decoderAttempt++;
+                        issue = "Video unavailable. Try a lower resolution on Windows.";
+                    }
+                    if (!testing) stats.setVisibility(View.GONE);
+                    root.postDelayed(retry, 750);
+                });
             }
         }
     }
-
-    // ------------------------------------------------------------------
-    // closeApp: stops networking and closes the app (also removes it from the recent-apps list)
-    // ------------------------------------------------------------------
-    private void closeApp() {
-        running = false;
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                finishAndRemoveTask();
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------
-    // createDecoder: builds the hardware H.264 decoder.
-    // We look inside the first picture for two special blocks:
-    //   SPS and PPS = "how this video is set up". We hand them to the decoder up front.
-    // ------------------------------------------------------------------
     private MediaCodec createDecoder(byte[] picture, int length, int width, int height)
             throws IOException {
 
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", width, height);
 
         // Allow big pictures (the first full picture can be large)
-        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 1024 * 1024);
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(length, 1024 * 1024));
 
         byte[] sps = null;
         byte[] pps = null;
@@ -329,10 +417,21 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (pps != null) format.setByteBuffer("csd-1", ByteBuffer.wrap(pps));
 
         // Create the decoder and tell it to draw directly onto our SurfaceView
-        MediaCodec codec = MediaCodec.createDecoderByType("video/avc");
-        codec.configure(format, surfaceView.getHolder().getSurface(), null, 0);
-        codec.start();
-        return codec;
+        // Retry a different registered AVC decoder after a codec failure.
+        java.util.ArrayList<String> choices = new java.util.ArrayList<>();
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (info.isEncoder()) continue;
+            for (String type : info.getSupportedTypes()) {
+                if ("video/avc".equalsIgnoreCase(type)) choices.add(info.getName());
+            }
+        }
+        MediaCodec codec = choices.isEmpty() ? MediaCodec.createDecoderByType("video/avc")
+            : MediaCodec.createByCodecName(choices.get(decoderAttempt % choices.size()));
+        try {
+            codec.configure(format, surface.getHolder().getSurface(), null, 0);
+            codec.start();
+            return codec;
+        } catch (RuntimeException e) { codec.release(); throw e; }
     }
 
     // Copies one block and puts the 4-byte start code (00 00 00 01) in front of it
@@ -344,144 +443,68 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // ------------------------------------------------------------------
-    // feedDecoder: hands one picture's bytes to the decoder
-    // ------------------------------------------------------------------
-    private void feedDecoder(MediaCodec decoder, byte[] data, int length,
-                             long pictureNumber, int myGeneration) {
-        // Ask the decoder for an empty input slot. If it is full, wait a bit and ask again.
-        int slot;
-        do {
-            slot = decoder.dequeueInputBuffer(10000); // wait up to 10 ms
-        } while (slot < 0 && isActive(myGeneration));
-        if (slot < 0) return;
-
-        ByteBuffer input = decoder.getInputBuffer(slot);
-        input.clear();
-        input.put(data, 0, length);
-
-        // The "time stamp" (in microseconds) just counts up; we draw as soon as ready anyway.
-        decoder.queueInputBuffer(slot, 0, length, pictureNumber * 16667L, 0);
-    }
-
-    // ------------------------------------------------------------------
-    // startOutputThread: a helper thread that takes finished pictures out of
-    // the decoder and shows them on screen.
-    // ------------------------------------------------------------------
-    private Thread startOutputThread(final MediaCodec decoder, final int myGeneration) {
-        Thread thread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-
-                while (isActive(myGeneration) && !Thread.currentThread().isInterrupted()) {
-                    try {
-                        // Wait up to 10 ms for a finished picture
-                        int ready = decoder.dequeueOutputBuffer(info, 10000);
-                        if (ready < 0) continue; // nothing yet (or a "format changed" note)
-
-                        // If more finished pictures are ALREADY waiting, we are running behind.
-                        // Skip drawing the older ones and show only the newest (less lag).
-                        while (true) {
-                            int next = decoder.dequeueOutputBuffer(info, 0); // 0 = don't wait
-                            if (next < 0) break;
-                            decoder.releaseOutputBuffer(ready, false); // false = don't draw it
-                            ready = next;
-                        }
-
-                        // true = draw this picture on the screen right now
-                        decoder.releaseOutputBuffer(ready, true);
-                    } catch (Exception e) {
-                        return; // decoder was stopped or released
-                    }
-                }
-            }
-        });
-        thread.start();
-        return thread;
-    }
-
-    // Adds one finger's line to the text we are about to send
-    private void addTouchLine(StringBuilder out, String code, MotionEvent event, int index) {
-        float fx = event.getX(index) / surfaceView.getWidth();
-        float fy = event.getY(index) / surfaceView.getHeight();
-
-        // Keep the numbers inside 0..1 even if the finger is at the very edge
-        fx = Math.max(0f, Math.min(1f, fx));
-        fy = Math.max(0f, Math.min(1f, fy));
-
-        // Locale.US so it always uses "." not ","
-        out.append("T ").append(code).append(' ').append(event.getPointerId(index)).append(' ')
-           .append(String.format(java.util.Locale.US, "%.4f %.4f", fx, fy)).append('\n');
-    }
-
-    // ------------------------------------------------------------------
-    // handleTouch: turn a finger event into a text line for the PC
-    // ------------------------------------------------------------------
-    private void handleTouch(MotionEvent event) {
-        // Every finger has its own number (pointer id). We send one line per
-        // finger that changed:  "T <D|M|U> <fingerNumber> <x> <y>"
-        // D = went down, M = moved, U = lifted. x and y are 0.0 - 1.0.
-        int action = event.getActionMasked();
-        StringBuilder lines = new StringBuilder();
-
-        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-            addTouchLine(lines, "D", event, event.getActionIndex());
-        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) {
-            addTouchLine(lines, "U", event, event.getActionIndex());
-        } else if (action == MotionEvent.ACTION_MOVE) {
-            // a move event carries ALL fingers at once
-            for (int i = 0; i < event.getPointerCount(); i++) {
-                addTouchLine(lines, "M", event, i);
-            }
-        } else if (action == MotionEvent.ACTION_CANCEL) {
-            // everything is cancelled: lift all fingers
-            for (int i = 0; i < event.getPointerCount(); i++) {
-                addTouchLine(lines, "U", event, i);
-            }
-        } else {
-            return;
+    private void releaseTouches() {
+        Connection c = current;
+        // A cancelled gesture must release the PC contact at its last location.
+        if (c != null && !fingers.isEmpty()) {
+            StringBuilder batch = new StringBuilder();
+            for (int id : fingers) batch.append("T U ").append(id).append(' ').append(last[id]).append('\n');
+            if (!c.queue.offer(batch.toString())) c.close();
         }
+        fingers.clear();
+    }
+    private final String[] last = new String[32];
 
-        final String line = lines.toString();
+    @Override public boolean onKeyDown(int code, KeyEvent event) {
+        Connection c = current;
+        int ch = event.getUnicodeChar();
+        if (c != null && c.playing && !testing && prefs.getBoolean("keyboard",false) &&
+                !prefs.getBoolean("displayOnly",false) && event.getDevice() != null &&
+                !event.getDevice().isVirtual() && event.getDevice().getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
+                ch >= 32 && ch <= 65535 && !Character.isISOControl(ch)) {
+            if (!c.queue.offer("K "+ch+"\n")) c.close();
+            return true;
+        }
+        return super.onKeyDown(code,event);
+    }
 
-        // Send it on the helper thread (network is not allowed on the main thread)
-        sendExecutor.execute(new Runnable() {
-            @Override
-            public void run() {
-                OutputStream out = outStream; // copy so it cannot become null mid-way
-                if (out == null) return;      // not connected, drop the touch
-                try {
-                    out.write(line.getBytes("US-ASCII"));
-                    out.flush();
-                } catch (IOException ignored) {
-                    // connection probably dropped; networkLoop will reconnect
-                }
+    private void touch(MotionEvent event) {
+        Connection c = current;
+        if (c == null || !c.playing || surface.getWidth()==0 || surface.getHeight()==0) return;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_CANCEL) { releaseTouches(); return; }
+        boolean hover = action == MotionEvent.ACTION_HOVER_MOVE;
+        boolean move = action == MotionEvent.ACTION_MOVE;
+        boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
+        if (!hover && !move && !down && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_POINTER_UP) return;
+        StringBuilder batch = new StringBuilder();
+        for (int i=0; i<event.getPointerCount(); i++) {
+            if (!move && i != event.getActionIndex()) continue;
+            int id = event.getPointerId(i);
+            if (id < 0 || id >= last.length) continue;
+            float x = Math.max(0,Math.min(1,(event.getX(i)+prefs.getInt("X",0))/surface.getWidth()));
+            float y = Math.max(0,Math.min(1,(event.getY(i)+prefs.getInt("Y",0))/surface.getHeight()));
+            if (testing) {
+                stats.setText("Contact "+id+"   "+Math.round(x*(videoWidth-1))+", "+Math.round(y*(videoHeight-1)));
+                continue;
             }
-        });
-    }
-
-    // ------------------------------------------------------------------
-    // SurfaceHolder.Callback methods: Android tells us about the drawing surface
-    // ------------------------------------------------------------------
-    @Override
-    public void surfaceCreated(SurfaceHolder holder) {
-        surfaceReady = true; // safe to use now
-    }
-
-    @Override
-    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
-        // The video is stretched to fill the view automatically, nothing to do.
-    }
-
-    @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {
-        surfaceReady = false; // NOT safe to use anymore
-    }
-
-    // Clean up the helper thread when the app is destroyed
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        sendExecutor.shutdownNow();
+            if (prefs.getBoolean("displayOnly",false)) continue;
+            if (hover) {
+                if (fingers.isEmpty() && !c.queue.offer("P H "+id+" "+x+" "+y+" 0\n")) c.close();
+                return;
+            }
+            if (down) {
+                if (prefs.getBoolean("pen",false) && event.getToolType(i)!=MotionEvent.TOOL_TYPE_STYLUS) continue;
+                fingers.add(id);
+            } else if (!fingers.contains(id)) continue;
+            if (!move && !down) fingers.remove(id);
+            last[id] = x+" "+y;
+            boolean pressure = prefs.getBoolean("pressure",false) && event.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS;
+            batch.append(pressure ? "P " : "T ").append(move ? 'M' : down ? 'D' : 'U').append(' ').append(id)
+                .append(' ').append(last[id]);
+            if (pressure) batch.append(' ').append(Math.max(0,Math.min(1024,Math.round(event.getPressure(i)*1024))));
+            batch.append('\n');
+        }
+        if (batch.length()>0 && !c.queue.offer(batch.toString())) c.close();
     }
 }

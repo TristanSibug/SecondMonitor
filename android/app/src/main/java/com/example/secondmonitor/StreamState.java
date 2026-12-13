@@ -1,0 +1,53 @@
+package com.example.secondmonitor;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+
+/** Protocol and recovery rules independent of Android UI and decoder APIs. */
+final class StreamState {
+    static final int MAX_FRAME = 20 * 1024 * 1024;
+    static final int STALL_MS = 10000;
+    enum Notice { NONE, WAITING, RECONNECTING, CLOSE }
+
+    static Notice notice(boolean connectedBefore, long elapsed, boolean keepWaiting) {
+        if (!keepWaiting && elapsed >= (connectedBefore ? 10000 : 70000)) return Notice.CLOSE;
+        if (connectedBefore) return elapsed >= 3000 ? Notice.RECONNECTING : Notice.NONE;
+        return elapsed >= 5000 ? Notice.WAITING : Notice.NONE;
+    }
+
+    static void dimensions(int w, int h) throws IOException {
+        if (w <= 0 || h <= 0 || w > 8192 || h > 8192 || (long) w*h > 8192L*4320)
+            throw new IOException("Invalid display size");
+    }
+
+    static int frameSize(int size) throws IOException {
+        if (size != -1 && (size < 1 || size > MAX_FRAME)) throw new IOException("Bad frame size");
+        return size;
+    }
+
+    // Only adjacent MOVE batches may replace each other. If transitions alone
+    // exhaust capacity, disconnect so Windows releases all held contacts.
+    static final class InputQueue {
+        private final ArrayDeque<String> pending = new ArrayDeque<>();
+        private boolean closed;
+        private boolean move(String text) { return text.startsWith("T M ") || text.startsWith("P M ") || text.startsWith("P H "); }
+        synchronized boolean offer(String batch) {
+            if (closed) return false;
+            if (move(batch) && !pending.isEmpty() && move(pending.peekLast()))
+                pending.removeLast();
+            if (pending.size() >= 64) { close(); return false; }
+            pending.addLast(batch);
+            notifyAll();
+            return true;
+        }
+        synchronized String take() throws InterruptedException {
+            while (!closed && pending.isEmpty()) wait();
+            return pending.pollFirst();
+        }
+        synchronized void close() {
+            closed = true;
+            pending.clear();
+            notifyAll();
+        }
+    }
+}

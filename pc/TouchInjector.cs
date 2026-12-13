@@ -104,6 +104,7 @@ class TouchInjector
     // ------------------------------------------------------------------
     // What we remember
     // ------------------------------------------------------------------
+    readonly Dictionary<int,uint> pressures = new();
     readonly object sync = new object();                                 // so two threads never use us at once
     readonly Dictionary<int, POINT> active = new Dictionary<int, POINT>(); // finger number -> where it is now
     bool ready = false;                                                  // true after a successful Init()
@@ -134,7 +135,7 @@ class TouchInjector
     //   x, y:   where it is, in pixels on the whole Windows desktop
     // Returns false if Windows refused (then the caller should switch to mouse mode).
     // ==================================================================
-    public bool Handle(char action, int id, int x, int y)
+    public bool Handle(char action, int id, int x, int y, uint pressure = 512)
     {
         lock (sync)
         {
@@ -175,10 +176,11 @@ class TouchInjector
                 return true; // some other letter: ignore it
             }
 
+            pressures[id] = pressure;
             bool ok = Inject(id, changedFlags);
 
             // A lifted finger is no longer down
-            if (action == 'U') active.Remove(id);
+            if (ok && action == 'U') { active.Remove(id); pressures.Remove(id); }
 
             if (!ok) ready = false; // stop trying; the caller will switch to mouse mode
             return ok;
@@ -200,6 +202,7 @@ class TouchInjector
                 Inject(-1, POINTER_FLAG_UP); // -1 = "every finger gets the 'lifted' flag"
             }
             active.Clear();
+            pressures.Clear();
         }
     }
 
@@ -237,7 +240,7 @@ class TouchInjector
     // ==================================================================
     // MakeContact: fills in Windows' structure for one finger
     // ==================================================================
-    static POINTER_TOUCH_INFO MakeContact(int id, POINT where, uint flags)
+    POINTER_TOUCH_INFO MakeContact(int id, POINT where, uint flags)
     {
         POINTER_TOUCH_INFO contact = new POINTER_TOUCH_INFO();
 
@@ -254,7 +257,7 @@ class TouchInjector
         contact.rcContact.Right = where.X + 2;
         contact.rcContact.Bottom = where.Y + 2;
         contact.orientation = 90;
-        contact.pressure = 32000;
+        contact.pressure = pressures[id]; // Windows supports 0 through 1024.
 
         return contact;
     }

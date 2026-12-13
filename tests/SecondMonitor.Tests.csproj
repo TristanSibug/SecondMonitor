@@ -6,6 +6,9 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../pc/StreamRecovery.cs" />
+    <Compile Include="../pc/TabletInfo.cs" />
+    <Compile Include="../pc/TabletKeyboard.cs" />
     <Compile Include="../pc/MonitorActivation.cs" Link="MonitorActivation.cs" />
     <Compile Include="../pc/MonitorLayoutStore.cs" Link="MonitorLayoutStore.cs" />
     <Compile Include="../pc/DisplayTopology.cs" Link="DisplayTopology.cs" />

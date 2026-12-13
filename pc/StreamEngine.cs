@@ -32,6 +32,21 @@ sealed class StreamEngine
             return true;
         }
     }
+    public void ResumeAfterSleep()
+    {
+        lock (lifecycle)
+        {
+            if (activeSettings == null || ShutdownGuard.IsShuttingDown ||
+                (displayOff && activeSettings.PauseAtDisplayTimeout)) return;
+            if (session != null) StopSession();
+            if (!StartSession(activeSettings, activeScreen))
+            {
+                activeSettings = null;
+                Status?.Invoke("Resume failed. Press Start to retry.");
+            }
+        }
+    }
+
     public void Stop()
     {
         lock (lifecycle)

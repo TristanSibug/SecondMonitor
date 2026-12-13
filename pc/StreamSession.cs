@@ -27,7 +27,6 @@ using System.IO;                      // streams (reading/writing bytes)
 using System.Net;                     // IPAddress
 using System.Net.Sockets;             // TcpListener, TcpClient (the network part)
 using System.Runtime.InteropServices; // lets us call Windows functions (DllImport)
-using System.Text.RegularExpressions; // to find "1280x800" inside ffmpeg's text
 using System.Threading;               // Thread, Sleep
 using System.Windows.Forms;           // Cursor, Cursors
 
@@ -130,6 +129,7 @@ class StreamSession : IStreamSession
         used = true;
 
         settings = newSettings.Copy();
+        maxBitrate = settings.BitrateKbps;
         Rectangle bounds = screen.Bounds;
         monitorBounds = bounds;
         monitorDeviceName = screen.DeviceName; // remembered so we can find it again later
@@ -361,7 +361,11 @@ class StreamSession : IStreamSession
             else
             {
                 recovery.ShouldAttempt(null, false, clock.ElapsedMilliseconds);
-                if (lastSerial != null) WriteLog("Tablet unplugged.");
+                if (lastSerial != null)
+                {
+                    WriteLog("USB connection lost. Waiting for the tablet.");
+                    if (state == "offline" || state == "unauthorized") currentClient?.Close();
+                }
                 lastSerial = null; deviceSerial = null;
                 if (state != lastState && state == "unauthorized")
                     WriteLog("Tablet connected: tap Allow for USB debugging on its screen.");
@@ -405,6 +409,13 @@ class StreamSession : IStreamSession
     // ==================================================================
     bool RefreshMonitorBounds()
     {
+        if (!string.IsNullOrEmpty(settings.MonitorIdentity))
+        {
+            DesktopMonitor match = Array.Find(DisplayTopology.ListMonitors(monitorDeviceName,null,null),
+                d => d.Attached && d.Identity == settings.MonitorIdentity);
+            if (match == null) { monitorMissing = true; return false; }
+            monitorDeviceName = match.DeviceName;
+        }
         foreach (Screen s in Screen.AllScreens)
         {
             if (s.DeviceName == monitorDeviceName)
@@ -429,6 +440,12 @@ class StreamSession : IStreamSession
     // ==================================================================
     // ListenLoop: waits for a tablet, handles it, then waits for the next.
     // ==================================================================
+    readonly StreamRecovery recovery = new();
+    int maxBitrate;
+    long skippedCaptures;
+    volatile bool delivered;
+    long lastSent;
+
     void ListenLoop(TcpListener myListener)
     {
         try
@@ -459,7 +476,8 @@ class StreamSession : IStreamSession
                 }
                 WriteLog("Tablet connected!");
                 SetStatus("Tablet connected - starting stream...");
-                Stopwatch sessionTimer = Stopwatch.StartNew();
+                Interlocked.Exchange(ref skippedCaptures,0);
+                delivered = false;
 
                 try
                 {
@@ -477,17 +495,15 @@ class StreamSession : IStreamSession
                     currentNet = null;
                 }
 
-                // If it ended almost immediately, something is wrong (for example ffmpeg refused
-                // to start). Wait a few seconds so the tablet does not retry every second
-                // and fill the log with the same error.
-                if (running && sessionTimer.ElapsedMilliseconds < 3000)
-                {
-                    stop.Token.WaitHandle.WaitOne(3000);
-                }
+                if (!running) break;
+                int delay = recovery.Delay(delivered || monitorMissing);
+                string fallback = recovery.Fallback(settings);
+                if (fallback != null) WriteLog("Retrying with " + fallback + " for this run only.");
+                if (delay > 0) stop.Token.WaitHandle.WaitOne(delay);
 
                 if (running)
                 {
-                    SetStatus(monitorMissing ? "Waiting for the selected monitor..." : "Waiting for the tablet...");
+                    SetStatus(monitorMissing ? "Waiting for the selected monitor..." : "Reconnecting to the tablet...");
                     WriteLog("Waiting for the tablet again...");
                 }
             }
@@ -532,11 +548,11 @@ class StreamSession : IStreamSession
         int gpuOutput = settings.GpuOutputIndex;
         if (settings.GpuCapture && gpuOutput < 0)
         {
-            gpuOutput = DetectGpuOutput(width, height);
+            gpuOutput = GpuOutput.Find(monitorDeviceName, monitorBounds);
             if (gpuOutput < 0)
             {
                 WriteLog("GPU capture: could not find the screen automatically.");
-                WriteLog("Type its number in the 'GPU capture screen number' box, or switch to Standard capture.");
+                WriteLog("Use Standard capture or choose the correct GPU output manually.");
                 stop.Token.WaitHandle.WaitOne(3000); // so we do not spam the log if the tablet keeps reconnecting
                 return;
             }
@@ -550,6 +566,19 @@ class StreamSession : IStreamSession
             if (!running) { StopFfmpeg(ffmpeg); ffmpeg.Dispose(); return; }
             currentFfmpeg = ffmpeg;
         }
+
+        Interlocked.Exchange(ref lastSent, Environment.TickCount64);
+        using var watchdog = new System.Threading.Timer(_ =>
+        {
+            if (!running || Environment.TickCount64 - Interlocked.Read(ref lastSent) < 8000) return;
+            lock (resources)
+            {
+                if (!ReferenceEquals(currentFfmpeg, ffmpeg)) return;
+                WriteLog("No frames for eight seconds. Restarting the stream.");
+                client.Close();
+                StopFfmpeg(ffmpeg);
+            }
+        }, null, 1000, 1000);
 
         // Thread 1: listens for touch messages from the tablet.
         // When the tablet goes away, this thread ends and also stops ffmpeg,
@@ -613,8 +642,11 @@ class StreamSession : IStreamSession
         lock (resources)
         {
             if (!running || currentClient == null) return;
-            foreach (Screen screen in Screen.AllScreens)
-                if (screen.DeviceName == monitorDeviceName && screen.Bounds == monitorBounds) return;
+            if (!settings.GpuCapture && string.IsNullOrEmpty(settings.MonitorIdentity))
+            {
+                foreach (Screen screen in Screen.AllScreens)
+                    if (screen.DeviceName == monitorDeviceName && screen.Bounds == monitorBounds) return;
+            }
             WriteLog("Display changed. Reconnecting with the current monitor dimensions.");
             currentClient.Close();
             StopFfmpeg(currentFfmpeg);
@@ -771,49 +803,10 @@ class StreamSession : IStreamSession
     }
 
     // ==================================================================
-    // DetectGpuOutput: finds which screen number ffmpeg's GPU capture uses
-    // for our virtual monitor. We try screens 0, 1, 2... and look at the size
-    // ffmpeg reports for each. The one with the same size as our monitor wins.
-    // ==================================================================
-    int DetectGpuOutput(int width, int height)
-    {
-        WriteLog("Looking for the GPU capture screen that is " + width + "x" + height + " ...");
-
-        for (int i = 0; i < 8 && running; i++)
-        {
-            string args = "-hide_banner -loglevel info -nostdin -f lavfi "
-                + "-i ddagrab=output_idx=" + i + ":framerate=2 -frames:v 1 -f null -";
-            string text = RunAndCaptureText(FfmpegPath, args, 8000);
-            if (text == null) return -1; // ffmpeg not found
-
-            // ffmpeg prints a line like:  Stream #0:0: Video: wrapped_avframe, ..., 1280x800 ...
-            Match m = Regex.Match(text, @"Video:[^\r\n]*?(\d{3,5})x(\d{3,5})");
-            if (!m.Success) continue; // that screen number does not exist
-
-            int w = int.Parse(m.Groups[1].Value);
-            int h = int.Parse(m.Groups[2].Value);
-            WriteLog("  GPU capture screen " + i + " is " + w + "x" + h);
-
-            if (w == width && h == height) return i;
-        }
-
-        return -1;
-    }
-
-    // ==================================================================
-    // RunAndCaptureText: runs a program, waits for it, returns everything it printed.
-    // Returns null if the program could not be started at all.
-    // ==================================================================
     CommandResult RunCommand(string file, string arguments, int timeoutMs)
     {
         if (ShutdownGuard.IsShuttingDown) return new CommandResult { Cancelled = true };
         return CommandRunner.Run(ToolFinder.Find(file), arguments, timeoutMs, stop.Token);
-    }
-
-    string RunAndCaptureText(string file, string arguments, int timeoutMs)
-    {
-        CommandResult result = RunCommand(file, arguments, timeoutMs);
-        return result.Success ? result.Output : null;
     }
 
     static string Describe(CommandResult result)
@@ -965,9 +958,10 @@ class StreamSession : IStreamSession
                     int waitMs = (int)(waitTicks * 1000 / Stopwatch.Frequency);
                     if (waitMs > 0) Thread.Sleep(waitMs);
                 }
-                else if (waitTicks < -Stopwatch.Frequency / 10)
+                else if (waitTicks <= -ticksPerFrame)
                 {
-                    // We fell more than 0.1 second behind: forget the backlog and start fresh.
+                    // Skip overdue capture slots before encoding. Never discard a dependent H.264 packet.
+                    Interlocked.Add(ref skippedCaptures, -waitTicks / ticksPerFrame);
                     nextFrameAt = now;
                 }
             }
@@ -1005,20 +999,24 @@ class StreamSession : IStreamSession
         try
         {
             AviFrameReader frames = new AviFrameReader(fromFfmpeg);
-            byte[] picture;
-            while ((picture = frames.ReadFrame()) != null)
+            int pictureSize;
+            long blockedMs = 0;
+            RateControl rate = new();
+            while ((pictureSize = frames.ReadInto(ref sendBuffer, 4)) != 0)
             {
-                int pictureSize = picture.Length;
-                if (sendBuffer.Length < pictureSize + 4) Array.Resize(ref sendBuffer, pictureSize + 4);
                 PutInt(sendBuffer, 0, pictureSize);
-                Buffer.BlockCopy(picture, 0, sendBuffer, 4, pictureSize);
+                long before = Environment.TickCount64;
                 lock (netWriteLock)
                 {
                     net.Write(sendBuffer, 0, pictureSize + 4);
                 }
+                long sent = Environment.TickCount64;
+                Interlocked.Exchange(ref lastSent, sent);
+                blockedMs += sent - before;
                 if (firstFrame)
                 {
                     firstFrame = false;
+                    delivered = true;
                     SetStatus("Tablet connected - streaming");
                 }
 
@@ -1050,15 +1048,29 @@ class StreamSession : IStreamSession
                 }
 
                 // FPS counter (only runs when the checkbox is ticked)
-                if (!settings.ShowFps) continue;
+                if (!settings.ShowFps && !settings.AdaptiveRate) continue;
                 framesThisSecond++;
                 bytesThisSecond += pictureSize + 4;
                 if (fpsTimer.ElapsedMilliseconds >= 1000)
                 {
                     Action<string> statsHandler = Stats;
-                    if (statsHandler != null)
+                    if (settings.AdaptiveRate)
                     {
-                        statsHandler("FPS: " + framesThisSecond + "   data: " + (bytesThisSecond / 1024) + " KB/s");
+                        int next = rate.Next(settings.BitrateKbps, maxBitrate, blockedMs, fpsTimer.ElapsedMilliseconds);
+                        if (next != settings.BitrateKbps)
+                        {
+                            settings.BitrateKbps = next;
+                            WriteLog("USB throughput changed. Reconnecting at " + next + " kbit/s.");
+                            break; // New encoder starts with an independent keyframe.
+                        }
+                    }
+                    blockedMs = 0;
+                    if (settings.ShowFps && statsHandler != null)
+                    {
+                        double seconds = fpsTimer.Elapsed.TotalSeconds;
+                        statsHandler($"{framesThisSecond / seconds:F1} FPS    {bytesThisSecond * 8 / seconds / 1000000:F1} Mbps    " +
+                            (settings.GpuCapture ? "GPU" : "Standard") + " capture    " + settings.Encoder +
+                            (settings.GpuCapture ? "" : $"    {Interlocked.Read(ref skippedCaptures)} missed slots"));
                     }
                     framesThisSecond = 0;
                     bytesThisSecond = 0;
@@ -1099,12 +1111,15 @@ class StreamSession : IStreamSession
     void ReadTouchLoop(NetworkStream stream)
     {
         TouchInjector injector = null;
+        bool pressed = false;
+        int startX = 0, startY = 0;
+        long began = 0;
         int mouseFinger = -1; // in mouse mode: which finger is acting as the mouse (-1 = none)
 
         try
         {
             // Start real touch input if the option is ticked
-            if (settings.TouchScreenInput)
+            if (!settings.DisplayOnly && settings.TouchScreenInput)
             {
                 TouchInjector candidate = new TouchInjector();
                 string message;
@@ -1114,7 +1129,7 @@ class StreamSession : IStreamSession
             }
             else
             {
-                WriteLog("Mouse mode: one finger = left mouse button.");
+                WriteLog(settings.DisplayOnly ? "Display only. Input disabled." : "Mouse mode: one finger = left mouse button.");
             }
 
             StreamReader reader = new StreamReader(stream);
@@ -1122,6 +1137,12 @@ class StreamSession : IStreamSession
             {
                 string line = TouchMessage.ReadLine(reader);
                 if (line == null) return;
+                if (settings.DisplayOnly || !running) continue;
+                if (settings.KeyboardText && TabletKeyboard.TryCharacter(line, out char key))
+                {
+                    TabletKeyboard.Type(key);
+                    continue;
+                }
                 TouchMessage message;
                 if (!TouchMessage.TryParse(line, out message)) continue;
                 char action = message.Action;
@@ -1129,12 +1150,17 @@ class StreamSession : IStreamSession
                 float fx = message.X, fy = message.Y;
 
                 // Convert the 0..1 fractions into real desktop pixels on OUR monitor.
-                int px = monitorBounds.X + (int)(fx * (monitorBounds.Width - 1));
-                int py = monitorBounds.Y + (int)(fy * (monitorBounds.Height - 1));
+                int px = monitorBounds.X + (int)Math.Round(fx * (monitorBounds.Width - 1), MidpointRounding.AwayFromZero);
+                int py = monitorBounds.Y + (int)Math.Round(fy * (monitorBounds.Height - 1), MidpointRounding.AwayFromZero);
 
+                if (action == 'H')
+                {
+                    if (mouseFinger == -1) SetCursorPos(px, py);
+                    continue;
+                }
                 if (injector != null)
                 {
-                    if (!injector.Handle(action, id, px, py))
+                    if (!injector.Handle(action, id, px, py, message.Pressure))
                     {
                         WriteLog("Windows refused the touch input (error " + injector.LastError + "). Switching to mouse mode.");
                         injector.ReleaseAll();
@@ -1150,15 +1176,28 @@ class StreamSession : IStreamSession
                 if (action == 'D' && mouseFinger == -1)
                 {
                     mouseFinger = id;
+                    began = Environment.TickCount64;
+                    startX = px;
+                    startY = py;
                     SetCursorPos(px, py);
-                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+                    pressed = !settings.LongPressRightClick;
+                    if (pressed) mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
                 }
                 else if (id == mouseFinger)
                 {
+                    if (!pressed && (Math.Abs(px-startX) > 8 || Math.Abs(py-startY) > 8))
+                    {
+                        SetCursorPos(startX,startY);
+                        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+                        pressed = true;
+                    }
                     SetCursorPos(px, py);
                     if (action == 'U')
                     {
-                        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+                        bool right = !pressed && Environment.TickCount64 - began >= 600;
+                        if (!pressed) mouse_event(right ? 0x8u : MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+                        mouse_event(right ? 0x10u : MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+                        pressed = false;
                         mouseFinger = -1;
                     }
                 }
@@ -1172,7 +1211,7 @@ class StreamSession : IStreamSession
         {
             // Never leave a finger or the mouse button stuck down
             if (injector != null) injector.ReleaseAll();
-            if (mouseFinger != -1) mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+            if (pressed) mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
         }
     }
 }

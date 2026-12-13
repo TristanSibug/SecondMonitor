@@ -22,6 +22,88 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+Test("adaptive rate requires sustained pressure and recovers up to configured ceiling", () =>
+{
+    var rate = new RateControl();
+    Check(rate.Next(8000,8000,400,1000)==8000 && rate.Next(8000,8000,400,1000)==8000,"reacted to spike");
+    Check(rate.Next(8000,8000,400,1000)==6000,"failed to reduce");
+    for (int i=1; i<60; i++) Check(rate.Next(6000,8000,0,1000)==6000,"premature increase");
+    Check(rate.Next(6000,8000,0,1000)==6800 && rate.Next(7800,8000,0,1000)==8000,"recovery");
+});
+Test("fallback and bounded retries keep user choices intact", () =>
+{
+    var recovery = new StreamRecovery();
+    var original = new AppSettings { GpuCapture = true, Encoder = "h264_amf" };
+    var run = original.Copy();
+    for (int i=0; i<1000; i++) Check(recovery.Delay(false)<=8000,"unbounded retry");
+    Check(recovery.Fallback(run)==null,"opt-in required");
+    run.AutoFallback = true;
+    Check(recovery.Fallback(run)!=null && !run.GpuCapture,"capture fallback");
+    recovery.Delay(false);
+    Check(recovery.Fallback(run)==null,"premature fallback");
+    recovery.Delay(false);
+    Check(recovery.Fallback(run)!=null && run.Encoder=="libx264","encoder fallback");
+    Check(original.GpuCapture && original.Encoder=="h264_amf" && recovery.Delay(true)==0,"defaults changed");
+});
+Test("atomic settings backup and damaged file recovery", () =>
+{
+    var dir = Directory.CreateTempSubdirectory();
+    try
+    {
+        string path = Path.Combine(dir.FullName,"settings.txt");
+        var settings = new AppSettings { Fps=90, DisplayOnly=true };
+        Check(settings.Save(path),"save failed");
+        settings.Fps=120;
+        Check(settings.Save(path) && AppSettings.Load(path).Fps==120,"update lost");
+        File.WriteAllText(path,"broken");
+        var recovered = AppSettings.Load(path);
+        Check(recovered.Fps==90 && recovered.DisplayOnly,"backup not used");
+        File.WriteAllText(path,"Fps=-500\nEncoder=unknown\nBitrateKbps=999999");
+        var invalid = AppSettings.Load(path);
+        Check(invalid.Fps==10 && invalid.Encoder=="libx264" && invalid.BitrateKbps==50000,"settings validation");
+    }
+    finally { dir.Delete(true); }
+});
+Test("resume replaces the encoder only for an active run", () =>
+{
+    var sessions = new List<FakeSession>();
+    var engine = new StreamEngine(serial => { var s = new FakeSession(serial); sessions.Add(s); return s; });
+    engine.Start(new AppSettings(),default);
+    for (int i=0; i<100; i++) engine.ResumeAfterSleep();
+    engine.Stop();
+    engine.ResumeAfterSleep();
+    Check(sessions.Count==101 && sessions.All(s=>s.Stops==1),"lost lifecycle ownership");
+});
+Test("tablet detection selects the correct aspect and refresh rate", () =>
+{
+    var t = TabletInfo.Read(a => new CommandResult { Started=true, ExitCode=0, Output =
+        a=="devices" ? "abc\tdevice\n" : a.Contains("wm size") ? "Physical size: 1200x1920" :
+        a.Contains("dumpsys") ? "versionName=1.1\n" : "Tablet" });
+    ModeInfo[] modes = { new(){Width=1920,Height=1080,Hz=60},new(){Width=1920,Height=1200,Hz=30},new(){Width=1920,Height=1200,Hz=60} };
+    Check(t.BestMode(modes,60)==modes[2] && t.Version=="1.1","incorrect display choice");
+    Throws<InvalidOperationException>(()=>TabletInfo.Read(_=>new CommandResult{Started=true,ExitCode=0,Output="a\tdevice\nb\tdevice\n"}));
+});
+Test("pressure and keyboard messages preserve legacy input and reject control characters", () =>
+{
+    Check(TouchMessage.TryParse("P D 4 .5 .8 920",out var pen) && pen.Pressure==920,"stylus");
+    Check(TouchMessage.TryParse("P H 4 .5 .8 0",out var hover) && hover.Action=='H',"hover");
+    Check(!TouchMessage.TryParse("T H 4 .5 .8",out _),"legacy hover");
+    Check(!TouchMessage.TryParse("P M 4 .5 .8 1025",out _),"invalid pressure");
+    Check(TouchMessage.TryParse("T U 4 .5 .8",out var finger) && finger.Pressure==512,"legacy touch");
+    Check(TabletKeyboard.TryCharacter("K 65",out char key) && key=='A',"text");
+    foreach (string line in new[]{"K 10","K 13","K 55296","K 65536","K -9","T M 1 1 1"})
+        Check(!TabletKeyboard.TryCharacter(line,out _),"unexpected keyboard input");
+});
+Test("reused video buffer preserves header and does not send stale bytes", () =>
+{
+    var reader = new AviFrameReader(new FragmentedStream(Movie(Chunk("00dc",new byte[]{1,2,3}),Chunk("00dc",new byte[]{9}))));
+    byte[] buffer = new byte[64];
+    byte[] original = buffer;
+    buffer[0]=7;
+    Check(reader.ReadInto(ref buffer,4)==3 && buffer[4]==1,"first packet");
+    Check(reader.ReadInto(ref buffer,4)==1 && buffer[4]==9 && buffer[0]==7 && buffer==original,"reuse");
+    Check(reader.ReadInto(ref buffer,4)==0,"eof");
+});
 void Check(bool condition, string message)
 {
     if (!condition) throw new Exception(message);

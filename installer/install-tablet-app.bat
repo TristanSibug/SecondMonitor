@@ -32,6 +32,8 @@ exit /b 1
 :failed
 echo.
 echo Installing failed. Check the cable, that USB debugging is on, and that you tapped Allow.
+echo If Android reports UPDATE_INCOMPATIBLE, keep your existing app and check the signing certificate.
+echo If it reports VERSION_DOWNGRADE, keep the newer version on your tablet.
 echo You can also copy SecondMonitor.apk to the tablet and open it there.
 pause
 exit /b 1

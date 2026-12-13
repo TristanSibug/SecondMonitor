@@ -116,12 +116,19 @@ end;
 // folders where winget puts its shortcuts.
 function ToolExists(const FileName: String): Boolean;
 var
-  Folders: String;
+  Folders, ToolPath: String;
+  VersionMS, VersionLS: Cardinal;
 begin
   Folders := GetEnv('PATH')
     + ';' + ExpandConstant('{localappdata}') + '\Microsoft\WinGet\Links'
     + ';' + ExpandConstant('{commonpf64}') + '\WinGet\Links';
-  Result := FileSearch(FileName, Folders) <> '';
+  ToolPath := FileSearch(FileName, Folders);
+  Result := ToolPath <> '';
+  // Some vendor builds omit version resources. In that case let Check setup
+  // exercise the encoder and ddagrab instead of replacing a working binary.
+  if Result and (FileName = 'ffmpeg.exe') then
+    if GetVersionNumbers(ToolPath, VersionMS, VersionLS) then
+      if (VersionMS shr 16) > 0 then Result := (VersionMS shr 16) >= 6;
 end;
 
 // The Virtual Display Driver keeps its settings in C:\VirtualDisplayDriver, so that folder
@@ -204,7 +211,9 @@ begin
     begin
       MsgBox('Second Monitor is installed, but these programs could not be installed automatically:'
         + #13#10 + FailedList + #13#10 + #13#10
-        + 'Please install them by hand (see the README on GitHub), then start Second Monitor.',
+        + 'Install the listed items manually or rerun Setup with internet access and winget available.'
+        + #13#10 + 'After installation, restart Windows if requested, open Second Monitor and select Check setup.'
+        + #13#10 + 'Guide: https://github.com/TristanSibug/SecondMonitor#install',
         mbInformation, MB_OK);
     end;
   end;

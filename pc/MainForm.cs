@@ -27,7 +27,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32; // Registry (used for "Run when Windows starts")
 
-class MainForm : Form
+partial class MainForm : Form
 {
     // ------------------------------------------------------------------
     // The engine that does the real work, and the options being used
@@ -139,16 +139,14 @@ class MainForm : Form
         Text = "Second Monitor v" + AppUpdates.VersionLabel;
         AutoScaleDimensions = new SizeF(96F, 96F); // lets the window grow on high-DPI screens
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(560, 670);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
 
-        BuildControls();
+        BuildDashboard();
         BuildTrayIcon();
         FillMonitorList();
         LoadControlsFromSettings();
         SetRunning(false);
+        ApplyTheme();
 
         // From now on, react when you change these
         monitorBox.SelectedIndexChanged += OnMonitorChanged;
@@ -158,7 +156,13 @@ class MainForm : Form
         // and only the window's own thread may touch controls, so every message
         // goes through RunOnUi() first.
         engine.Log += delegate (string message) { RunOnUi(delegate { AppendLog(message); }); };
-        engine.Status += delegate (string message) { RunOnUi(delegate { statusLabel.Text = "Status: " + message; }); };
+        engine.Status += message => RunOnUi(() =>
+        {
+            statusLabel.Text = message;
+            statusLabel.ForeColor = message.Contains("streaming") ? (dark.Checked ? Color.LightGreen : Color.DarkGreen) : ForeColor;
+            trayIcon.Text = "Second Monitor • " + message;
+            if (!message.Contains("streaming")) statsLabel.Text = "";
+        });
         engine.Stats += delegate (string message) { RunOnUi(delegate { statsLabel.Text = message; }); };
 
         FormClosing += OnFormClosing;
@@ -185,6 +189,7 @@ class MainForm : Form
                 ShowFromTray();
             }
         };
+        showTimer.Tick += PollKnownTablet;
         showTimer.Start();
 
         // Make sure the window's handle exists even if the window stays hidden,
@@ -209,73 +214,73 @@ class MainForm : Form
     // ==================================================================
     // BuildControls: creates every control and puts it on the window
     // ==================================================================
-    void BuildControls()
+    void BuildControls(Panel basic, Panel actionsRow)
     {
         // Each row: a label on the left (x = 16) and its control on the right (x = 250).
 
-        AddLabel("Monitor to send to the tablet:", 20);
+        AddLabel(basic, "Monitor to send to the tablet:", 8);
         monitorBox = new ComboBox();
         monitorBox.DropDownStyle = ComboBoxStyle.DropDownList; // pick from the list only
-        monitorBox.SetBounds(250, 16, 220, 24);
-        Controls.Add(monitorBox);
+        monitorBox.SetBounds(250, 4, 220, 24);
+        basic.Controls.Add(monitorBox);
 
         refreshButton = new Button();
         refreshButton.Text = "Refresh";
-        refreshButton.SetBounds(478, 15, 66, 26);
+        refreshButton.SetBounds(478, 3, 66, 26);
         refreshButton.Click += delegate { RefreshMonitors(); };
-        Controls.Add(refreshButton);
+        basic.Controls.Add(refreshButton);
 
-        AddLabel("Monitor resolution:", 54);
+        AddLabel(basic, "Monitor resolution:", 42);
         resolutionBox = new ComboBox();
         resolutionBox.DropDownStyle = ComboBoxStyle.DropDownList;
-        resolutionBox.SetBounds(250, 50, 220, 24);
-        Controls.Add(resolutionBox);
+        resolutionBox.SetBounds(250, 38, 220, 24);
+        basic.Controls.Add(resolutionBox);
 
         applyResButton = new Button();
         applyResButton.Text = "Apply";
-        applyResButton.SetBounds(478, 49, 66, 26);
+        applyResButton.SetBounds(478, 37, 66, 26);
         applyResButton.Click += delegate { ApplySelectedResolution(); };
-        Controls.Add(applyResButton);
+        basic.Controls.Add(applyResButton);
 
-        AddLabel("Video encoder:", 88);
+        AddLabel(advanced, "Video encoder:", 8);
         encoderBox = new ComboBox();
         encoderBox.DropDownStyle = ComboBoxStyle.DropDownList;
         encoderBox.Items.AddRange(EncoderNames);
-        encoderBox.SetBounds(250, 84, 294, 24);
-        Controls.Add(encoderBox);
+        encoderBox.SetBounds(250, 4, 294, 24);
+        advanced.Controls.Add(encoderBox);
 
-        AddLabel("Screen capture:", 122);
+        AddLabel(advanced, "Screen capture:", 42);
         captureBox = new ComboBox();
         captureBox.DropDownStyle = ComboBoxStyle.DropDownList;
         captureBox.Items.Add("Standard (CPU capture, most compatible)");
         captureBox.Items.Add("GPU capture (experimental, lightest)");
-        captureBox.SetBounds(250, 118, 294, 24);
-        Controls.Add(captureBox);
+        captureBox.SetBounds(250, 38, 294, 24);
+        advanced.Controls.Add(captureBox);
 
-        AddLabel("Frames per second:", 156);
-        fpsBox = AddNumber(250, 152, 10, 120, 5);
+        AddLabel(basic, "Frames per second:", 76);
+        fpsBox = AddNumber(basic, 250, 72, 10, 120, 5);
 
-        AddLabel("Bitrate (kbit/s):", 190);
-        bitrateBox = AddNumber(250, 186, 1000, 50000, 1000);
+        AddLabel(advanced, "Bitrate (kbit/s):", 76);
+        bitrateBox = AddNumber(advanced, 250, 72, 1000, 50000, 1000);
 
-        AddLabel("CPU encoder threads (0 = auto):", 224);
-        threadsBox = AddNumber(250, 220, 0, 16, 1);
+        AddLabel(advanced, "CPU encoder threads (0 = auto):", 110);
+        threadsBox = AddNumber(advanced, 250, 106, 0, 16, 1);
 
-        AddLabel("GPU capture screen number (-1 = auto):", 258);
-        gpuOutputBox = AddNumber(250, 254, -1, 15, 1);
+        AddLabel(advanced, "GPU capture screen number (-1 = auto):", 144);
+        gpuOutputBox = AddNumber(advanced, 250, 140, -1, 15, 1);
 
         // Tick boxes, in two columns (left x = 16, right x = 282)
-        priorityCheck = AddCheck("Lower priority (game gets CPU first)", 16, 290);
-        showFpsCheck = AddCheck("Show FPS number", 16, 316);
-        autoOpenCheck = AddCheck("Open tablet app automatically", 16, 342);
-        runWithWindowsCheck = AddCheck("Run when Windows starts", 16, 368);
-        closeTabletCheck = AddCheck("Close tablet app when stopped", 16, 394);
+        priorityCheck = AddCheck(advanced, "Lower priority (game gets CPU first)", 16, 176);
+        showFpsCheck = AddCheck(advanced, "Show FPS number", 16, 202);
+        autoOpenCheck = AddCheck(advanced, "Open tablet app automatically", 16, 228);
+        runWithWindowsCheck = AddCheck(advanced, "Run when Windows starts", 16, 254);
+        closeTabletCheck = AddCheck(advanced, "Close tablet app when stopped", 16, 280);
 
-        autoStartCheck = AddCheck("Start streaming when opened", 282, 290);
-        startInTrayCheck = AddCheck("Start hidden in the tray", 282, 316);
-        closeToTrayCheck = AddCheck("Keep running in tray when closed", 282, 342);
-        touchCheck = AddCheck("Real touchscreen input (swipe)", 282, 368);
-        pauseAtDisplayTimeoutCheck = AddCheck("Pause at Windows display timeout", 282, 394);
+        autoStartCheck = AddCheck(advanced, "Start streaming when opened", 282, 176);
+        startInTrayCheck = AddCheck(advanced, "Start hidden in the tray", 282, 202);
+        closeToTrayCheck = AddCheck(advanced, "Keep running in tray when closed", 282, 228);
+        touchCheck = AddCheck(advanced, "Real touchscreen input (swipe)", 282, 254);
+        pauseAtDisplayTimeoutCheck = AddCheck(advanced, "Pause at Windows display timeout", 282, 280);
         const string pauseHelp = "Pauses streaming when Windows turns off its display.\n" +
             "The tablet follows its own screen timeout. Streaming resumes when the Windows display wakes.";
         pauseAtDisplayTimeoutCheck.AccessibleDescription = pauseHelp;
@@ -283,74 +288,69 @@ class MainForm : Form
 
         checkSetupButton = new Button();
         checkSetupButton.Text = "Check setup";
-        checkSetupButton.SetBounds(418, 430, 126, 32);
+        checkSetupButton.SetBounds(418, 0, 126, 32);
         checkSetupButton.Click += OnCheckSetupClicked;
-        Controls.Add(checkSetupButton);
+        actionsRow.Controls.Add(checkSetupButton);
 
         startButton = new Button();
         startButton.Text = "Start";
-        startButton.SetBounds(16, 430, 92, 32);
+        startButton.SetBounds(16, 0, 92, 32);
         startButton.Click += OnStartClicked;
-        Controls.Add(startButton);
+        actionsRow.Controls.Add(startButton);
 
         stopButton = new Button();
         stopButton.Text = "Stop";
-        stopButton.SetBounds(114, 430, 92, 32);
+        stopButton.SetBounds(114, 0, 92, 32);
         stopButton.Click += OnStopClicked;
-        Controls.Add(stopButton);
+        actionsRow.Controls.Add(stopButton);
 
         monitorToggleButton = new Button();
         monitorToggleButton.Text = "Connect monitor";
-        monitorToggleButton.SetBounds(212, 430, 200, 32);
+        monitorToggleButton.SetBounds(212, 0, 200, 32);
         monitorToggleButton.Click += OnMonitorToggleClicked;
-        Controls.Add(monitorToggleButton);
+        actionsRow.Controls.Add(monitorToggleButton);
 
         statusLabel = new Label();
         statusLabel.Text = "Status: Stopped";
-        statusLabel.SetBounds(16, 474, 528, 20);
-        Controls.Add(statusLabel);
 
         statsLabel = new Label();
         statsLabel.Text = "";
-        statsLabel.SetBounds(16, 496, 528, 20);
-        Controls.Add(statsLabel);
 
         logBox = new TextBox();
         logBox.Multiline = true;
+        logBox.Size = new Size(536,130);
         logBox.ReadOnly = true;
         logBox.ScrollBars = ScrollBars.Vertical;
-        logBox.SetBounds(16, 524, 528, 130);
-        Controls.Add(logBox);
     }
 
     // Small helper: adds a text label at the left of a row
-    void AddLabel(string text, int y)
+    void AddLabel(Control parent, string text, int y)
     {
         Label label = new Label();
         label.Text = text;
         label.SetBounds(16, y, 230, 20);
-        Controls.Add(label);
+        parent.Controls.Add(label);
     }
 
     // Small helper: adds a number box (with up/down arrows)
-    NumericUpDown AddNumber(int x, int y, int min, int max, int step)
+    NumericUpDown AddNumber(Control parent, int x, int y, int min, int max, int step)
     {
         NumericUpDown box = new NumericUpDown();
         box.Minimum = min;
         box.Maximum = max;
         box.Increment = step;
         box.SetBounds(x, y, 100, 24);
-        Controls.Add(box);
+        parent.Controls.Add(box);
         return box;
     }
 
     // Small helper: adds a tick box
-    CheckBox AddCheck(string text, int x, int y)
+    CheckBox AddCheck(Control parent, string text, int x, int y)
     {
         CheckBox box = new CheckBox();
         box.Text = text;
         box.SetBounds(x, y, 262, 24);
-        Controls.Add(box);
+        parent.Controls.Add(box);
         return box;
     }
 
@@ -362,7 +362,17 @@ class MainForm : Form
     {
         ContextMenuStrip menu = new ContextMenuStrip();
         menu.Items.Add("Open window", null, delegate { ShowFromTray(); });
-        updateMenuItem = new ToolStripMenuItem("New update available", null, OpenUpdate)
+        var start = menu.Items.Add("Start streaming", null, delegate { TryStart(true); });
+        var end = menu.Items.Add("Stop streaming", null, delegate { OnStopClicked(null,EventArgs.Empty); });
+        var restart = menu.Items.Add("Restart streaming", null, async delegate {
+            await StopAsync(false);
+            if (!IsDisposed && !engine.HasActiveRun) TryStart(false);
+        });
+        menu.Opening += delegate {
+            start.Enabled = startButton.Enabled;
+            end.Enabled = restart.Enabled = stopButton.Enabled;
+        };
+        updateMenuItem = new ToolStripMenuItem("Update • release notes and downloads", null, OpenUpdate)
         {
             Available = false,
             ToolTipText = "Open the Windows release on GitHub"
@@ -391,6 +401,8 @@ class MainForm : Form
             if (appClosing.IsCancellationRequested) return;
             availableUpdate = update;
             updateMenuItem.Available = update != null;
+            if (update != null)
+                updateMenuItem.Text = "Update " + update.Segments[^1] + " • release notes and downloads";
             nextUpdateCheck = Environment.TickCount64 + 30 * 60 * 1000;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or OperationCanceledException)
@@ -733,6 +745,13 @@ class MainForm : Form
         showFpsCheck.Checked = settings.ShowFps;
         autoOpenCheck.Checked = settings.AutoOpenTabletApp;
         touchCheck.Checked = settings.TouchScreenInput;
+        displayOnly.Checked = settings.DisplayOnly;
+        fallback.Checked = settings.AutoFallback;
+        adaptive.Checked = settings.AdaptiveRate;
+        knownTablet.Checked = settings.StartOnKnownTablet;
+        keyboard.Checked = settings.KeyboardText;
+        rightClick.Checked = settings.LongPressRightClick;
+        dark.Checked = settings.DarkTheme;
         closeTabletCheck.Checked = settings.CloseTabletOnStop;
         pauseAtDisplayTimeoutCheck.Checked = settings.PauseAtDisplayTimeout;
         autoStartCheck.Checked = settings.AutoStartStreaming;
@@ -777,6 +796,13 @@ class MainForm : Form
         settings.ShowFps = showFpsCheck.Checked;
         settings.AutoOpenTabletApp = autoOpenCheck.Checked;
         settings.TouchScreenInput = touchCheck.Checked;
+        settings.DisplayOnly = displayOnly.Checked;
+        settings.AutoFallback = fallback.Checked;
+        settings.AdaptiveRate = adaptive.Checked;
+        settings.StartOnKnownTablet = knownTablet.Checked;
+        settings.KeyboardText = keyboard.Checked;
+        settings.LongPressRightClick = rightClick.Checked;
+        settings.DarkTheme = dark.Checked;
         settings.CloseTabletOnStop = closeTabletCheck.Checked;
         settings.PauseAtDisplayTimeout = pauseAtDisplayTimeoutCheck.Checked;
         settings.AutoStartStreaming = autoStartCheck.Checked;
@@ -804,7 +830,9 @@ class MainForm : Form
         priorityCheck.Enabled = !isRunning;
         showFpsCheck.Enabled = !isRunning;
         autoOpenCheck.Enabled = !isRunning;
-        touchCheck.Enabled = !isRunning;
+        advanced.Enabled = !isRunning;
+        inputOptions.Enabled = !isRunning;
+        touchCheck.Enabled = !isRunning && !displayOnly.Checked;
         closeTabletCheck.Enabled = !isRunning;
         pauseAtDisplayTimeoutCheck.Enabled = !isRunning;
         autoStartCheck.Enabled = !isRunning;
@@ -822,10 +850,10 @@ class MainForm : Form
     {
         DesktopMonitor selected = screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length
             ? screens[monitorBox.SelectedIndex] : null;
-        bool busy = changingMonitor || stopping;
+        bool busy = working || changingMonitor || stopping;
         monitorToggleButton.Text = selected != null && selected.Attached ? "Disconnect monitor" : "Connect monitor";
         monitorToggleButton.Enabled = !busy && !checkingSetup && selected != null && !selected.Primary && !ShutdownGuard.IsShuttingDown;
-        startButton.Enabled = !busy && !isRunningNow && selected != null && selected.Attached;
+        startButton.Enabled = !busy && !checkingSetup && !isRunningNow && selected != null && selected.Attached;
         stopButton.Enabled = !busy && isRunningNow;
         monitorBox.Enabled = !busy && !isRunningNow;
         refreshButton.Enabled = !busy && !isRunningNow;
@@ -839,7 +867,7 @@ class MainForm : Form
     // ==================================================================
     void TryStart(bool interactive, bool preserveDisplayMode = false)
     {
-        if (changingMonitor || stopping || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
+        if (working || checkingSetup || changingMonitor || stopping || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
         if (screens == null || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length)
         {
             if (interactive)
@@ -883,6 +911,7 @@ class MainForm : Form
             AppendLog("Note: you picked your MAIN screen, so the tablet will just mirror it.");
         }
 
+        requireDetach = true;
         bool started = engine.Start(settings, new MonitorTarget(chosen.DeviceName, active.Bounds));
         SetRunning(started);
     }
@@ -892,6 +921,9 @@ class MainForm : Form
     // ==================================================================
     void OnCheckSetupClicked(object sender, EventArgs e)
     {
+        setupList.Items.Clear();
+        setupList.Visible = true;
+        ScrollControlIntoView(setupList);
         ReadControlsIntoSettings();
         AppSettings snapshot = settings.Copy();
         bool available = false;
@@ -921,10 +953,11 @@ class MainForm : Form
         if (closeTablet) engine.CloseTabletApp();
     }
 
-    async void OnStopClicked(object sender, EventArgs e)
+    async void OnStopClicked(object sender, EventArgs e) => await StopAsync(closeTabletCheck.Checked);
+
+    async Task StopAsync(bool closeTablet)
     {
         if (stopping || changingMonitor) return;
-        bool closeTablet = closeTabletCheck.Checked;
         stopping = true;
         UpdateMonitorControls();
         UpdateResolutionControls();
@@ -1045,12 +1078,15 @@ class MainForm : Form
             message.Result = (IntPtr)1;
             return;
         }
+        // WM_POWERBROADCAST / PBT_APMRESUMEAUTOMATIC
+        if (message.Msg == 0x218 && message.WParam.ToInt32() == 18 && !appClosing.IsCancellationRequested)
+            ApplyDisplayPowerAsync(true);
         base.WndProc(ref message);
     }
 
-    async void ApplyDisplayPowerAsync()
+    async void ApplyDisplayPowerAsync(bool wake = false)
     {
-        try { await Task.Run(engine.ApplyDisplayPower, appClosing.Token); }
+        try { await Task.Run(wake ? engine.ResumeAfterSleep : engine.ApplyDisplayPower, appClosing.Token); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!IsDisposed) AppendLog("Display power change failed: " + ex.Message); }
         finally
@@ -1111,6 +1147,12 @@ class MainForm : Form
     // ==================================================================
     void AppendLog(string message)
     {
+        if (message.StartsWith("[setup] "))
+        {
+            string result = message.Substring(8);
+            setupList.Items.Add(result);
+            setupList.TopIndex = Math.Max(0, setupList.Items.Count - 5);
+        }
         // Keep the log from growing forever
         if (logBox.TextLength > 30000)
         {
@@ -1125,7 +1167,7 @@ class MainForm : Form
         if (IsDisposed || !IsHandleCreated) return;
         try
         {
-            BeginInvoke(action);
+            BeginInvoke(new Action(() => { if (!IsDisposed && !appClosing.IsCancellationRequested) action(); }));
         }
         catch
         {

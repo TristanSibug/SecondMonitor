@@ -37,10 +37,15 @@ sealed class AviFrameReader
     }
     public byte[] ReadFrame()
     {
+        byte[] frame = null;
+        return ReadInto(ref frame, 0) == 0 ? null : frame;
+    }
+    public int ReadInto(ref byte[] buffer, int offset)
+    {
         while (true)
         {
             int first = stream.ReadByte();
-            if (first < 0) return null;
+            if (first < 0) return 0;
             header[0] = (byte)first;
             stream.ReadExactly(header, 1, 7);
             string tag = Tag(header);
@@ -65,9 +70,11 @@ sealed class AviFrameReader
             if (size > MaxChunk) throw new InvalidDataException("Oversized AVI frame.");
             if (inMovie && tag == "00dc" && size > 0)
             {
-                byte[] frame = new byte[(int)size]; stream.ReadExactly(frame);
+                if (size > 20 * 1024 * 1024) throw new InvalidDataException("Frame exceeds tablet capacity.");
+                if (buffer == null || buffer.Length < offset + (int)size) buffer = new byte[offset + (int)size];
+                stream.ReadExactly(buffer, offset, (int)size);
                 if ((size & 1) != 0) Skip(1);
-                return frame;
+                return (int)size;
             }
             Skip(size + (size & 1));
         }

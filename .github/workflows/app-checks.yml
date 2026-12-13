@@ -1,0 +1,40 @@
+name: App checks
+on:
+  workflow_dispatch:
+  push:
+    paths: ['pc/**', 'tests/**', 'android/**', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
+  pull_request:
+    paths: ['pc/**', 'tests/**', 'android/**', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: '10.0.403'
+      - name: Run protocol and real codec tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          dotnet run --project tests -c Release -- --ffmpeg
+          dotnet publish pc -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -o app
+      - name: Test tablet state and build from source
+        run: |
+          bash android/tests/run.sh
+          cd android
+          bash gradlew assembleDebug --max-workers=3
+          cd ..
+          python3 .github/scripts/check-app-release.py --tools "$ANDROID_HOME/build-tools/36.0.0" --development android/app/build/outputs/apk/debug/*.apk
+      - name: Check pinned distribution certificate and manifest
+        run: |
+          curl -fsSL https://github.com/TristanSibug/SecondMonitor/releases/download/v1.5.1/SecondMonitor.apk -o "$RUNNER_TEMP/SecondMonitor.apk"
+          echo "bf286feade89a42f93c2d945ef6ba0c30159a546e5cc8120e0d09b859b38372d  $RUNNER_TEMP/SecondMonitor.apk" | sha256sum -c -
+          python3 .github/scripts/check-app-release.py --tools "$ANDROID_HOME/build-tools/36.0.0" --bundled "$RUNNER_TEMP/SecondMonitor.apk"

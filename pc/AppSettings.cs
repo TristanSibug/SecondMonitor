@@ -39,6 +39,13 @@ class AppSettings
     public bool AutoOpenTabletApp = true; // open the app on the tablet by itself when the tablet is plugged in
     public bool TouchScreenInput = true;  // true = real touchscreen input (swipe to scroll, pinch...), false = mouse only
     public bool CloseTabletOnStop = false; // close the tablet app when you press Stop or exit the program
+    public bool DisplayOnly;
+    public bool AutoFallback;
+    public bool AdaptiveRate;
+    public bool DarkTheme;
+    public bool StartOnKnownTablet;
+    public bool KeyboardText;
+    public bool LongPressRightClick;
     public bool PauseAtDisplayTimeout = false;
 
     // ------------------------------------------------------------------
@@ -64,62 +71,82 @@ class AppSettings
     // Load: read settings.txt (if it exists) and return the settings in it.
     // If anything is missing or broken, we simply keep the starting values.
     // ------------------------------------------------------------------
-    public static AppSettings Load()
+    public static AppSettings Load() => Load(FilePath(), OldFilePath());
+
+    internal static AppSettings Load(string path, string legacy = null)
+    {
+        foreach (string candidate in new[] { path, path+".bak",legacy })
+        {
+            if (!File.Exists(candidate)) continue;
+            try
+            {
+                AppSettings loaded = Parse(File.ReadAllLines(candidate));
+                if (loaded != null) return loaded;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return new AppSettings();
+    }
+
+    static AppSettings Parse(string[] lines)
     {
         AppSettings s = new AppSettings();
 
-        try
+        bool recognized = false;
+        foreach (string line in lines)
         {
-            string path = FilePath();
-            if (!File.Exists(path)) path = OldFilePath(); // an older version's file
-            if (!File.Exists(path)) return s;
-
-            foreach (string line in File.ReadAllLines(path))
-            {
-                // Each line is "name=value". Find the "=" sign and cut the line in two.
-                int equalsAt = line.IndexOf('=');
-                if (equalsAt <= 0) continue; // not a valid line, skip it
-
-                string name = line.Substring(0, equalsAt).Trim();
-                string value = line.Substring(equalsAt + 1).Trim();
-
-                int number;
-                bool flag;
-
-                if (name == "MonitorIndex" && int.TryParse(value, out number)) s.MonitorIndex = number;
-                else if (name == "Encoder" && value.Length > 0) s.Encoder = value;
-                else if (name == "GpuCapture" && bool.TryParse(value, out flag)) s.GpuCapture = flag;
-                else if (name == "Fps" && int.TryParse(value, out number)) s.Fps = number;
-                else if (name == "BitrateKbps" && int.TryParse(value, out number)) s.BitrateKbps = number;
-                else if (name == "LowerPriority" && bool.TryParse(value, out flag)) s.LowerPriority = flag;
-                else if (name == "EncoderThreads" && int.TryParse(value, out number)) s.EncoderThreads = number;
-                else if (name == "ShowFps" && bool.TryParse(value, out flag)) s.ShowFps = flag;
-                else if (name == "GpuOutputIndex" && int.TryParse(value, out number)) s.GpuOutputIndex = number;
-                else if (name == "Resolution") s.Resolution = value;
-                else if (name == "MonitorName") s.MonitorName = value;
-                else if (name == "MonitorIdentity") s.MonitorIdentity = value;
-                else if (name == "AutoStartStreaming" && bool.TryParse(value, out flag)) s.AutoStartStreaming = flag;
-                else if (name == "StartInTray" && bool.TryParse(value, out flag)) s.StartInTray = flag;
-                else if (name == "CloseToTray" && bool.TryParse(value, out flag)) s.CloseToTray = flag;
-                else if (name == "AutoOpenTabletApp" && bool.TryParse(value, out flag)) s.AutoOpenTabletApp = flag;
-                else if (name == "TouchScreenInput" && bool.TryParse(value, out flag)) s.TouchScreenInput = flag;
-                else if (name == "CloseTabletOnStop" && bool.TryParse(value, out flag)) s.CloseTabletOnStop = flag;
-                else if (name == "PauseAtDisplayTimeout" && bool.TryParse(value, out flag)) s.PauseAtDisplayTimeout = flag;
-            }
+            // Each line is "name=value". Find the "=" sign and cut the line in two.
+            int equalsAt = line.IndexOf('=');
+            if (equalsAt <= 0) continue; // not a valid line, skip it
+            string name = line.Substring(0, equalsAt).Trim();
+            string value = line.Substring(equalsAt + 1).Trim();
+            int number;
+            bool flag;
+            if (name == "MonitorIndex" && int.TryParse(value, out number)) s.MonitorIndex = number;
+            else if (name == "Encoder" && value.Length > 0) s.Encoder = value;
+            else if (name == "GpuCapture" && bool.TryParse(value, out flag)) s.GpuCapture = flag;
+            else if (name == "Fps" && int.TryParse(value, out number)) s.Fps = number;
+            else if (name == "BitrateKbps" && int.TryParse(value, out number)) s.BitrateKbps = number;
+            else if (name == "LowerPriority" && bool.TryParse(value, out flag)) s.LowerPriority = flag;
+            else if (name == "EncoderThreads" && int.TryParse(value, out number)) s.EncoderThreads = number;
+            else if (name == "ShowFps" && bool.TryParse(value, out flag)) s.ShowFps = flag;
+            else if (name == "GpuOutputIndex" && int.TryParse(value, out number)) s.GpuOutputIndex = number;
+            else if (name == "Resolution") s.Resolution = value;
+            else if (name == "MonitorName") s.MonitorName = value;
+            else if (name == "MonitorIdentity") s.MonitorIdentity = value;
+            else if (name == "AutoStartStreaming" && bool.TryParse(value, out flag)) s.AutoStartStreaming = flag;
+            else if (name == "StartInTray" && bool.TryParse(value, out flag)) s.StartInTray = flag;
+            else if (name == "CloseToTray" && bool.TryParse(value, out flag)) s.CloseToTray = flag;
+            else if (name == "AutoOpenTabletApp" && bool.TryParse(value, out flag)) s.AutoOpenTabletApp = flag;
+            else if (name == "TouchScreenInput" && bool.TryParse(value, out flag)) s.TouchScreenInput = flag;
+            else if (name == "CloseTabletOnStop" && bool.TryParse(value, out flag)) s.CloseTabletOnStop = flag;
+            else if (name == "DisplayOnly" && bool.TryParse(value, out flag)) s.DisplayOnly = flag;
+            else if (name == "AutoFallback" && bool.TryParse(value, out flag)) s.AutoFallback = flag;
+            else if (name == "AdaptiveRate" && bool.TryParse(value, out flag)) s.AdaptiveRate = flag;
+            else if (name == "DarkTheme" && bool.TryParse(value, out flag)) s.DarkTheme = flag;
+            else if (name == "StartOnKnownTablet" && bool.TryParse(value, out flag)) s.StartOnKnownTablet = flag;
+            else if (name == "KeyboardText" && bool.TryParse(value, out flag)) s.KeyboardText = flag;
+            else if (name == "LongPressRightClick" && bool.TryParse(value, out flag)) s.LongPressRightClick = flag;
+            else if (name == "PauseAtDisplayTimeout" && bool.TryParse(value, out flag)) s.PauseAtDisplayTimeout = flag;
+            else continue;
+            recognized = true;
         }
-        catch
-        {
-            // The file could not be read. That is fine, we just use the starting values.
-        }
-
+        if (!recognized) return null;
+        if (s.Encoder is not ("libx264" or "h264_nvenc" or "h264_qsv" or "h264_amf")) s.Encoder = "libx264";
+        s.Fps = Math.Clamp(s.Fps, 10,120);
+        s.BitrateKbps = Math.Clamp(s.BitrateKbps,1000,50000);
+        s.EncoderThreads = Math.Clamp(s.EncoderThreads,0,16);
+        s.GpuOutputIndex = Math.Clamp(s.GpuOutputIndex,-1,15);
         return s;
     }
 
     // ------------------------------------------------------------------
     // Save: write every option into settings.txt
     // ------------------------------------------------------------------
-    public void Save()
+    public void Save() => Save(FilePath());
+    internal bool Save(string path)
     {
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             string[] lines = new string[]
@@ -142,14 +169,30 @@ class AppSettings
                 "AutoOpenTabletApp=" + AutoOpenTabletApp,
                 "TouchScreenInput=" + TouchScreenInput,
                 "CloseTabletOnStop=" + CloseTabletOnStop,
+                "DisplayOnly=" + DisplayOnly,
+                "AutoFallback=" + AutoFallback,
+                "AdaptiveRate=" + AdaptiveRate,
+                "DarkTheme=" + DarkTheme,
+                "StartOnKnownTablet=" + StartOnKnownTablet,
+                "KeyboardText=" + KeyboardText,
+                "LongPressRightClick=" + LongPressRightClick,
                 "PauseAtDisplayTimeout=" + PauseAtDisplayTimeout
             };
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath())); // make the folder if it is not there yet
-            File.WriteAllLines(FilePath(), lines);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllLines(temp, lines);
+            if (File.Exists(path))
+            {
+                bool valid = Parse(File.ReadAllLines(path)) != null;
+                File.Replace(temp, path, valid ? path+".bak" : null);
+            }
+            else File.Move(temp, path);
+            return true;
         }
-        catch
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        finally
         {
-            // Could not save (for example a read-only folder). Not a big problem.
+            try { File.Delete(temp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 }
