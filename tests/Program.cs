@@ -22,6 +22,43 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+Test("wheel bursts preserve momentum and stop at the requested offset", () =>
+{
+    var scroll = new ScrollMotion();
+    scroll.Add(90, 400);
+    int first = scroll.Advance(.016, 400);
+    scroll.Add(90, 400);
+    int second = scroll.Advance(.016, 400);
+    Check(first > 0 && second-first > first*2, "new input restarted the movement");
+    int previous = second;
+    foreach (double delay in new[] { .008, .032, .015, .08, .25 })
+    {
+        int next = scroll.Advance(delay, 400);
+        Check(previous <= next && next <= 180, "scroll bounced or overshot");
+        previous = next;
+    }
+    Check(previous == 180 && !scroll.Moving, "scroll did not settle");
+});
+Test("scrolling reverses immediately and respects changing page bounds", () =>
+{
+    var scroll = new ScrollMotion();
+    scroll.Add(600, 400);
+    int down = scroll.Advance(.06, 400);
+    scroll.Add(-90, 400);
+    Check(scroll.Advance(.016, 400) < down, "queued forward movement survived reversal");
+    Check(scroll.Advance(.05, 50) == 50 && !scroll.Moving, "content shrink");
+    scroll.Add(-600, 50);
+    Check(scroll.Finish() == 0 && !scroll.Moving, "reduced motion at top edge");
+});
+Test("small scroll deltas accumulate and frame cadence does not change the distance", () =>
+{
+    var small = new ScrollMotion();
+    var single = new ScrollMotion();
+    for (int i=0; i<480; i++) small.Add(.25, 500);
+    single.Add(120, 500);
+    for (int frame=0; frame<6; frame++) small.Advance(.01,500);
+    Check(small.Offset == single.Advance(.06,500) && small.Finish()==120, "frame-dependent position");
+});
 Test("quality presets match supported modes without overriding unrelated preferences", () =>
 {
     ModeInfo[] modes = {new(){Width=1280,Height=720,Hz=60}, new(){Width=1920,Height=1080,Hz=60},

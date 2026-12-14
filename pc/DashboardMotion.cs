@@ -1,23 +1,11 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 partial class MainForm
 {
-    // Paint the parent and child windows as a single frame. Buffering the form
-    // alone still exposes the individual controls while their colors change.
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            const int WS_EX_COMPOSITED = 0x02000000;
-            var parameters = base.CreateParams;
-            parameters.ExStyle |= WS_EX_COMPOSITED;
-            return parameters;
-        }
-    }
-
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
     static extern bool SystemParametersInfo(uint action, uint parameter, out int value, uint flags);
 
@@ -29,9 +17,9 @@ partial class MainForm
     }
 
     readonly Timer motion = new Timer { Interval = 15 };
-    long scrollStart, themeStart;
-    int scrollFrom, lastScroll;
-    double scrollTarget, themeFrom;
+    readonly ScrollMotion scroll = new ScrollMotion();
+    long lastFrame, themeStart;
+    double themeFrom;
     bool scrolling, fading;
 
     void InitializeMotion()
@@ -68,36 +56,34 @@ partial class MainForm
         if (lines == 0 || e.Delta == 0) return;
         double distance = lines < 0 ? ClientSize.Height : Math.Min(ClientSize.Height, lines * LogicalToDeviceUnits(30));
         double delta = -e.Delta * distance / 120;
-        int current = -AutoScrollPosition.Y;
-        // Accumulate smaller trackpad deltas, but reverse immediately on direction changes.
-        bool continuing = scrolling && current == lastScroll && (scrollTarget-current)*delta > 0;
-        if (continuing && lastScroll == scrollFrom)
-        {
-            // Coalesce input received between frames without restarting the timer.
-            scrollTarget = Math.Clamp(scrollTarget + delta, 0, ScrollLimit);
-            return;
-        }
-        ScrollTo((continuing ? scrollTarget : current) + delta);
+        ScrollBy(delta);
     }
 
     void Reveal(Control control)
     {
-        if (VScroll) ScrollTo(-ScrollToControl(control).Y);
+        if (VScroll) ScrollBy(AutoScrollPosition.Y - ScrollToControl(control).Y, replace: true);
         else if (HScroll) ScrollControlIntoView(control);
     }
 
-    void ScrollTo(double target)
+    void ScrollBy(double delta, bool replace = false)
     {
-        scrollFrom = lastScroll = -AutoScrollPosition.Y;
-        scrollTarget = Math.Clamp(target, 0, ScrollLimit);
-        scrolling = scrollFrom != scrollTarget && CanAnimate();
-        if (!scrolling)
+        int current = -AutoScrollPosition.Y;
+        if (replace || current != scroll.Offset || (!scrolling && scroll.Moving))
         {
-            AutoScrollPosition = new Point(-AutoScrollPosition.X, (int)Math.Round(scrollTarget));
-            return;
+            scroll.Reset(current);
+            scrolling = false;
         }
-        scrollStart = Environment.TickCount64;
-        motion.Start();
+        if (!scrolling) lastFrame = Stopwatch.GetTimestamp();
+        scroll.Add(delta, ScrollLimit);
+        scrolling = scroll.Moving && CanAnimate();
+        if (scrolling) motion.Start();
+        else SetOffset(scroll.Finish());
+    }
+
+    void SetOffset(int offset)
+    {
+        if (offset != -AutoScrollPosition.Y)
+            AutoScrollPosition = new Point(-AutoScrollPosition.X, offset);
     }
 
     void ChangeTheme()
@@ -111,20 +97,19 @@ partial class MainForm
 
     void AdvanceMotion(object sender, EventArgs args)
     {
-        long now = Environment.TickCount64;
         // Let a scrollbar drag, keyboard navigation or a collapsed section take over.
-        if (scrolling && (!VScroll || lastScroll != -AutoScrollPosition.Y)) scrolling = false;
+        if (scrolling && (!VScroll || scroll.Offset != -AutoScrollPosition.Y)) scrolling = false;
         if (scrolling)
         {
-            double t = Math.Min(1, (now - scrollStart) / 165.0);
-            double remaining = Math.Pow(1-t, 3);
-            lastScroll = Math.Min(ScrollLimit, (int)Math.Round(scrollTarget + (scrollFrom-scrollTarget)*remaining));
-            AutoScrollPosition = new Point(-AutoScrollPosition.X, lastScroll);
-            scrolling = t < 1 && lastScroll != (int)Math.Round(scrollTarget);
+            long now = Stopwatch.GetTimestamp();
+            double seconds = Stopwatch.GetElapsedTime(lastFrame, now).TotalSeconds;
+            lastFrame = now;
+            SetOffset(scroll.Advance(seconds, ScrollLimit));
+            scrolling = scroll.Moving;
         }
         if (fading)
         {
-            double t = Math.Min(1, (now - themeStart) / 220.0);
+            double t = Math.Min(1, (Environment.TickCount64 - themeStart) / 220.0);
             double ease = t*t*(3-2*t);
             double target = dark.Checked ? 1 : 0;
             ApplyTheme(themeFrom + (target-themeFrom)*ease);

@@ -59,6 +59,18 @@ sealed class DashboardStyle(double darkness)
     }
 }
 
+// Buffer each painted surface locally. Compositing the entire scrolling form
+// makes Windows wait for every descendant window to paint on each scroll.
+sealed class DashboardPanel : Panel
+{
+    public DashboardPanel() => DoubleBuffered = true;
+}
+
+sealed class DashboardLayout : FlowLayoutPanel
+{
+    public DashboardLayout() => DoubleBuffered = true;
+}
+
 enum ButtonKind { Secondary, Start, Stop, Disclosure, Menu }
 
 sealed class DashboardButton : Button
@@ -71,6 +83,8 @@ sealed class DashboardButton : Button
     public DashboardButton(ButtonKind kind = ButtonKind.Secondary)
     {
         Kind = kind;
+        SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint, true);
+        DoubleBuffered = true;
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;
         Cursor = Cursors.Hand;
@@ -146,7 +160,8 @@ sealed class DashboardCombo : ComboBox
         FlatStyle = FlatStyle.Flat;
         ItemHeight = LogicalToDeviceUnits(28);
         Cursor = Cursors.Hand;
-        SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint, true);
+        DoubleBuffered = true;
     }
 
     protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
@@ -215,6 +230,12 @@ sealed class DashboardCheck : CheckBox
 {
     public DashboardStyle Style = DashboardStyle.Light;
     public bool Switch;
+
+    public DashboardCheck()
+    {
+        SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint, true);
+        DoubleBuffered = true;
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {

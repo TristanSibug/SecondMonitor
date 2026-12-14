@@ -34,6 +34,9 @@ jobs:
       - name: Run Windows regression tests
         run: dotnet run --project tests/SecondMonitor.Tests.csproj -c Release
 
+      - name: Test dashboard rendering and settings while streaming
+        run: dotnet run --project tests/WindowsDashboard -c Release
+
       - name: Build both local Windows packages
         shell: cmd
         run: |

@@ -245,7 +245,7 @@ partial class MainForm : Form
         int nextGroupTop = 228;
         Panel Options(string title)
         {
-            var group = new Panel {
+            var group = new DashboardPanel {
                 AccessibleName = title, AccessibleRole = AccessibleRole.Grouping,
                 Size = new Size(544, 84), Top = nextGroupTop
             };
@@ -343,7 +343,7 @@ partial class MainForm : Form
     NumericUpDown AddNumber(Control parent, string text, int row, int min, int max, int step)
     {
         AddLabel(parent, text, row);
-        var field = new Panel();
+        var field = new DashboardPanel();
         field.SetBounds(188, row * 44, 120, 34);
         var box = new NumericUpDown {
             AccessibleName = text, Minimum = min, Maximum = max, Increment = step, BorderStyle = BorderStyle.None
@@ -570,6 +570,7 @@ partial class MainForm : Form
             AppendLog(ex.Message);
         }
         monitorBox.Items.Clear();
+        UpdateMap();
 
         for (int i = 0; i < screens.Length; i++)
         {
@@ -872,28 +873,31 @@ partial class MainForm : Form
 
         monitorBox.Enabled = !isRunning;
         refreshButton.Enabled = !isRunning;
-        encoderBox.Enabled = !isRunning;
-        captureBox.Enabled = !isRunning;
         fpsBox.Enabled = !isRunning;
-        bitrateBox.Enabled = !isRunning;
-        threadsBox.Enabled = !isRunning;
-        gpuOutputBox.Enabled = !isRunning;
-        priorityCheck.Enabled = !isRunning;
-        showFpsCheck.Enabled = !isRunning;
-        autoOpenCheck.Enabled = !isRunning;
-        advanced.Enabled = !isRunning;
-        touchCheck.Enabled = !isRunning && !displayOnly.Checked;
-        closeTabletCheck.Enabled = !isRunning;
-        pauseAtDisplayTimeoutCheck.Enabled = !isRunning;
-        autoStartCheck.Enabled = !isRunning;
-        startInTrayCheck.Enabled = !isRunning;
-        closeToTrayCheck.Enabled = !isRunning;
+        SetAdvancedEnabled(!isRunning);
         startButton.Enabled = !isRunning;
         stopButton.Enabled = isRunning;
         UpdateMonitorControls();
         UpdateResolutionControls(); // resolution controls also depend on the main-screen check
 
         if (!isRunning) statsLabel.Text = "";
+    }
+
+    // Disabling the whole panel makes Windows paint even the headings and
+    // field labels in its disabled color, which can be black on a dark canvas.
+    void SetAdvancedEnabled(bool enabled)
+    {
+        void SetInputs(Control container)
+        {
+            foreach (Control child in container.Controls)
+            {
+                if (child is ComboBox or NumericUpDown or CheckBox)
+                    child.Enabled = enabled && (child != touchCheck || !displayOnly.Checked);
+                else if (child is Panel)
+                    SetInputs(child);
+            }
+        }
+        SetInputs(advanced);
     }
 
     void UpdateMonitorControls()

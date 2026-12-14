@@ -7,8 +7,9 @@ using System.Windows.Forms;
 
 partial class MainForm
 {
-    readonly Panel advanced = new Panel();
-    readonly FlowLayoutPanel dashboard = new FlowLayoutPanel();
+    readonly Panel advanced = new DashboardPanel();
+    readonly FlowLayoutPanel dashboard = new DashboardLayout();
+    readonly MonitorMap map = new MonitorMap();
     readonly Label tabletLabel = new Label { AutoEllipsis = true };
     readonly ListBox setupList = new ListBox { Size = new Size(544,110), HorizontalScrollbar = true, Visible = false, BorderStyle = BorderStyle.None };
     readonly DashboardButton logToggle = new(ButtonKind.Disclosure) { Text = "Activity log" };
@@ -21,6 +22,7 @@ partial class MainForm
     {
         SuspendLayout();
         Font = new Font("Segoe UI", 10);
+        DoubleBuffered = true;
         AutoScroll = true;
         ClientSize = new Size(592,590);
         FormBorderStyle = FormBorderStyle.Sizable;
@@ -33,14 +35,16 @@ partial class MainForm
         dashboard.Padding = new Padding(0,0,0,12);
         Panel Row(int height, int after = 0)
         {
-            Panel panel = new Panel { Width = 544, Height = height, Margin = new Padding(0,0,0,after) };
+            Panel panel = new DashboardPanel { Width = 544, Height = height, Margin = new Padding(0,0,0,after) };
             dashboard.Controls.Add(panel);
             return panel;
         }
         var header = Row(62);
-        var map = Row(150,16);
+        map.Size = new Size(544,150);
+        map.Margin = new Padding(0,0,0,16);
+        dashboard.Controls.Add(map);
         var basic = Row(168,6);
-        var actionsRow = new Panel { Width = 544, Height = 40, Margin = new Padding(0,12,0,0) };
+        var actionsRow = new DashboardPanel { Width = 544, Height = 40, Margin = new Padding(0,12,0,0) };
         BuildControls(basic,actionsRow);
         BuildQualityControls(basic);
         statusLabel.SetBounds(20,0,356,28);
@@ -74,11 +78,9 @@ partial class MainForm
             var item = tools.ContextMenuStrip.Items.Add(action,null,async (_,_) => await ToolAction(action));
             item.Padding = new Padding(10,6,10,6);
         }
-        map.AccessibleName = "Windows display arrangement";
-        map.Paint += DrawScreens;
-        monitorBox.SelectedIndexChanged += (_,_) => map.Invalidate();
+        monitorBox.SelectedIndexChanged += (_,_) => UpdateMap();
         advanced.Margin = new Padding(0,10,0,0);
-        displayOnly.CheckedChanged += (_,_) => touchCheck.Enabled = !displayOnly.Checked && !isRunningNow;
+        displayOnly.CheckedChanged += (_,_) => touchCheck.Enabled = displayOnly.Enabled && !displayOnly.Checked;
         optionHelp.SetToolTip(rightClick, "In mouse mode, hold still for 600 ms and release for a right click.");
         optionHelp.SetToolTip(fallback, "After repeated startup failures try Standard capture, then CPU encoding, for this session.");
         optionHelp.SetToolTip(adaptive, "Restart the stream at a lower bitrate after sustained USB backpressure. Restore gradually after recovery.");
@@ -152,41 +154,7 @@ partial class MainForm
         if (show) Reveal(logBox);
     }
 
-    void DrawScreens(object sender, PaintEventArgs e)
-    {
-        var panel = (Panel)sender;
-        int gap = panel.LogicalToDeviceUnits(16);
-        var g = e.Graphics;
-        DashboardStyle.Round(g, panel.ClientRectangle, gap*3/4, style.Surface);
-        using var dot = new SolidBrush(style.Line);
-        for (int x = gap; x < panel.Width-4; x += gap)
-            for (int y = gap; y < panel.Height-4; y += gap)
-                g.FillEllipse(dot, x, y, 2, 2);
-        if (screens == null) return;
-        var active = screens.Where(s => s.Attached && !s.Bounds.IsEmpty).ToArray();
-        if (active.Length == 0)
-        {
-            TextRenderer.DrawText(g, "No active displays", Font, panel.ClientRectangle, style.Muted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            return;
-        }
-        Rectangle all = active.Select(s => s.Bounds).Aggregate(Rectangle.Union);
-        float scale = Math.Min((panel.Width-2f*gap)/all.Width, (panel.Height-2f*gap)/all.Height);
-        using var label = new Font("Segoe UI Semibold", 11);
-        for (int i=0; i<screens.Length; i++)
-        {
-            var s = screens[i];
-            if (!s.Attached) continue;
-            Rectangle r = Rectangle.Round(new RectangleF((panel.Width-all.Width*scale)/2 + (s.Bounds.X-all.X)*scale,
-                (panel.Height-all.Height*scale)/2 + (s.Bounds.Y-all.Y)*scale,s.Bounds.Width*scale,s.Bounds.Height*scale));
-            r.Inflate(-gap/8,-gap/8);
-            if (r.Width <= 0 || r.Height <= 0) continue;
-            DashboardStyle.Round(g, r, gap/2, i == monitorBox.SelectedIndex ? style.Primary : style.Monitor);
-            string caption = s.Primary && r.Width > 4*gap ? i + "  Main" : i.ToString();
-            TextRenderer.DrawText(g,caption,label,r,Color.White,
-                TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-        }
-    }
+    void UpdateMap() => map.SetDisplays(screens, monitorBox.SelectedIndex, style);
 
     void ApplyTheme() => ApplyTheme(dark.Checked ? 1 : 0);
 
@@ -215,6 +183,7 @@ partial class MainForm
             }
         }
         Apply(dashboard);
+        UpdateMap();
         tabletLabel.ForeColor = statsLabel.ForeColor = style.Muted;
         if (darkness == 0 || darkness == 1)
             tools.ContextMenuStrip.Renderer = new DashboardMenu(style);
