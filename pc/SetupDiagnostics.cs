@@ -3,19 +3,6 @@ using System.Text.RegularExpressions;
 
 static class SetupDiagnostics
 {
-    public static string Recommend(System.Threading.CancellationToken token)
-    {
-        foreach (string encoder in new[] { "h264_nvenc", "h264_qsv", "h264_amf", "libx264" })
-        {
-            if (token.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return null;
-            var result = CommandRunner.Run(ToolFinder.Find("ffmpeg"),
-                "-hide_banner -loglevel error -f lavfi -i color=size=1280x720:rate=30 -frames:v 1 -an -c:v " +
-                encoder + " -bf 0 -pix_fmt " + (encoder == "h264_amf" ? "nv12" : "yuv420p") + " -f null -", 8000,token);
-            if (result.Success) return encoder;
-        }
-        return null;
-    }
-
     public static void Run(AppSettings settings, bool monitorAvailable, Action<string> log,
         Func<string, string, int, CommandResult> execute = null)
     {
@@ -58,10 +45,9 @@ static class SetupDiagnostics
         }
         else
         {
-            Match ready = Regex.Match(devices.Output, @"(?m)^([^\s]+)\s+device\s*$");
-            if (ready.Success)
+            string serial = TabletInfo.Select(TabletInfo.Devices(devices.Output),settings.TabletSerial);
+            if (serial != null)
             {
-                string serial = ready.Groups[1].Value;
                 log("[setup] OK  Tablet authorized.");
                 CommandResult app = execute("adb", "-s \"" + serial.Replace("\"", "") + "\" shell pm path com.example.secondmonitor", 8000);
                 if (app.Cancelled || ShutdownGuard.IsShuttingDown) return;
@@ -72,12 +58,12 @@ static class SetupDiagnostics
                 {
                     var info = execute("adb", "-s \"" + serial.Replace("\"", "") + "\" shell dumpsys package com.example.secondmonitor", 8000);
                     var version = Regex.Match(info.Output, @"versionName=(\d+\.\d+)");
-                    if (version.Success && Version.TryParse(version.Groups[1].Value, out var installed))
-                        log(installed < new Version(1,1)
-                            ? "[setup] Check  Update the tablet app to 1.1 using Tablet and tools."
-                            : "[setup] OK  Tablet app " + installed + " supports this stream.");
+                    string warning = TabletInfo.Warning(version.Groups[1].Value);
+                    log(warning == "" ? "[setup] OK  Tablet app " + version.Groups[1].Value + " supports this stream."
+                        : "[setup] Check  " + warning);
                 }
             }
+            else if (TabletInfo.Devices(devices.Output).Length > 0) log("[setup] Check  Choose an authorized tablet in Tablet and tools.");
             else if (Regex.IsMatch(devices.Output, @"\sunauthorized\b")) log("[setup] Check  Tablet connected: unlock it and tap Allow for USB debugging.");
             else if (Regex.IsMatch(devices.Output, @"\soffline\b")) log("[setup] Check  Tablet is offline. Unlock it and reconnect the USB cable.");
             else log("[setup] Check  No authorized tablet found. Connect a data-capable USB cable and enable USB debugging.");

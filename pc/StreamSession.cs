@@ -35,6 +35,7 @@ class StreamSession : IStreamSession
     // ------------------------------------------------------------------
     // Fixed settings
     // ------------------------------------------------------------------
+    int localPort;
     const int Port = 7777;               // must match "adb reverse" and the Android app
     const string FfmpegPath = "ffmpeg";  // works if ffmpeg.exe is next to this program or in PATH
 
@@ -48,6 +49,7 @@ class StreamSession : IStreamSession
     // ------------------------------------------------------------------
     public event Action<string> Log;     // lines for the log box
     public event Action<string> Status;  // short status text ("Waiting for the tablet...")
+    public event Action<DecoderReport> ReportDecoder;
     public event Action<string> Stats;   // the FPS text
 
     // ------------------------------------------------------------------
@@ -160,12 +162,15 @@ class StreamSession : IStreamSession
         TcpListener listener;
         try
         {
-            listener = new TcpListener(IPAddress.Loopback, Port);
+            // Each run gets a fresh local endpoint so a stale reverse mapping on a
+            // different tablet cannot connect when the preferred device changes.
+            listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
+            localPort = ((IPEndPoint)listener.LocalEndpoint).Port;
         }
         catch (SocketException ex)
         {
-            WriteLog("Could not open port " + Port + ": " + ex.Message);
+            WriteLog("Could not open a local streaming port: " + ex.Message);
             WriteLog("Is another copy of this program still running?");
             if (timerStarted) { timeEndPeriod(1); timerStarted = false; }
             return false;
@@ -267,7 +272,7 @@ class StreamSession : IStreamSession
     // ==================================================================
     bool RunAdbReverse()
     {
-        CommandResult result = RunCommand("adb", AdbPrefix() + "reverse tcp:" + Port + " tcp:" + Port, 8000);
+        CommandResult result = RunCommand("adb", AdbPrefix() + "reverse tcp:" + Port + " tcp:" + localPort, 8000);
         if (result.Cancelled) return false;
         if (result.Success) WriteLog("adb reverse OK (USB tunnel is ready).");
         else WriteLog("Could not set up USB tunnel: " + Describe(result));
@@ -286,7 +291,7 @@ class StreamSession : IStreamSession
 
     // ==================================================================
     // QueryDevice: asks adb which devices are plugged in.
-    //   serial = the name of the first working device (or null)
+    //   serial = the selected device (or null)
     //   state  = "device" (ready), "unauthorized" (tablet must tap Allow),
     //            "offline", or "none" (nothing found / adb missing)
     // ==================================================================
@@ -299,6 +304,7 @@ class StreamSession : IStreamSession
         string text = result.Success ? result.Output : null;
         if (text == null)
         {
+            state = "unknown";
             if (ShutdownGuard.IsShuttingDown) return;
             if (!adbMissingLogged)
             {
@@ -308,29 +314,15 @@ class StreamSession : IStreamSession
             return;
         }
 
-        // adb prints one line per device, like:   R52F123ABC	device
-        foreach (string rawLine in text.Split('\n'))
-        {
-            string line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith("List of devices") || line.StartsWith("*")) continue;
-
-            string[] parts = line.Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 2) continue;
-
-            if (parts[1] == "device")
-            {
-                serial = parts[0];
-                state = "device";
-                return;
-            }
-
-            state = parts[1]; // "unauthorized" or "offline": remember it but keep looking
-        }
+        serial = TabletInfo.Select(TabletInfo.Devices(text),settings.TabletSerial);
+        if (serial != null) state = "device";
+        else if (text.Contains("\tunauthorized")) state = "unauthorized";
+        else if (text.Contains("\toffline")) state = "offline";
     }
 
     // ==================================================================
     // WatchDevices: runs in the background while streaming is on.
-    // Every few seconds it checks for the tablet. When the tablet APPEARS
+    // Twice a second it checks for the tablet. When the tablet APPEARS
     // (plugged in, or already plugged in when you pressed Start) it runs
     // "adb reverse" and opens the app on the tablet.
     // ==================================================================
@@ -348,6 +340,7 @@ class StreamSession : IStreamSession
             if (state == "device")
             {
                 if (serial != lastSerial) WriteLog("Tablet detected (" + serial + ").");
+                if (settings.TabletSerial == "") settings.TabletSerial = serial;
                 deviceSerial = serial;
                 bool connected = currentClient != null;
                 if (recovery.ShouldAttempt(serial, connected, clock.ElapsedMilliseconds))
@@ -358,13 +351,13 @@ class StreamSession : IStreamSession
                 }
                 lastSerial = serial;
             }
-            else
+            else if (state != "unknown")
             {
                 recovery.ShouldAttempt(null, false, clock.ElapsedMilliseconds);
                 if (lastSerial != null)
                 {
                     WriteLog("USB connection lost. Waiting for the tablet.");
-                    if (state == "offline" || state == "unauthorized") currentClient?.Close();
+                    currentClient?.Close();
                 }
                 lastSerial = null; deviceSerial = null;
                 if (state != lastState && state == "unauthorized")
@@ -373,7 +366,7 @@ class StreamSession : IStreamSession
                     WriteLog("Tablet is offline. Unlock it and reconnect the USB cable.");
             }
             lastState = state;
-            if (stop.Token.WaitHandle.WaitOne(1000)) break;
+            if (stop.Token.WaitHandle.WaitOne(500)) break;
         }
     }
 
@@ -399,6 +392,7 @@ class StreamSession : IStreamSession
     // ==================================================================
     public void CloseTabletApp()
     {
+        if (deviceSerial == null) return;
         CommandResult result = RunCommand("adb", AdbPrefix() + "shell am force-stop " + TabletPackage, 8000);
         if (!result.Cancelled) WriteLog(result.Success ? "Closed the app on the tablet." : "Could not close tablet app: " + Describe(result));
     }
@@ -442,6 +436,8 @@ class StreamSession : IStreamSession
     // ==================================================================
     readonly StreamRecovery recovery = new();
     int maxBitrate;
+    readonly RateControl rate = new();
+    volatile string decoderStats = "";
     long skippedCaptures;
     volatile bool delivered;
     long lastSent;
@@ -580,6 +576,7 @@ class StreamSession : IStreamSession
             }
         }, null, 1000, 1000);
 
+        decoderStats = "";
         // Thread 1: listens for touch messages from the tablet.
         // When the tablet goes away, this thread ends and also stops ffmpeg,
         // so everything else notices and ends too.
@@ -749,39 +746,7 @@ class StreamSession : IStreamSession
         }
 
         // ---------------- ENCODER: which H.264 encoder, with "fast, no delay" settings ----------------
-        string encoder;
-        if (encoderName == "libx264")
-        {
-            // ultrafast + zerolatency = least possible delay. "main" profile = old tablets understand it.
-            encoder = "-c:v libx264 -preset ultrafast -tune zerolatency -profile:v main -pix_fmt yuv420p";
-
-            // Limit how many CPU threads the encoder uses (so your game keeps the rest)
-            if (settings.EncoderThreads > 0)
-            {
-                encoder += " -threads " + settings.EncoderThreads;
-            }
-        }
-        else if (encoderName == "h264_nvenc")
-        {
-            encoder = "-c:v h264_nvenc -preset p1 -tune ll -rc cbr -zerolatency 1 -profile:v main";
-        }
-        else if (encoderName == "h264_qsv")
-        {
-            encoder = "-c:v h264_qsv -preset veryfast -async_depth 1 -profile:v main";
-        }
-        else if (encoderName == "h264_amf")
-        {
-            // -usage lowlatency = "send each picture out as fast as possible"
-            // -quality speed    = pick speed over compression
-            encoder = "-c:v h264_amf -usage lowlatency -quality speed -profile:v main";
-
-            // nv12 is the pixel layout AMD likes
-            encoder += " -pix_fmt nv12";
-        }
-        else
-        {
-            encoder = "-c:v " + encoderName; // some other encoder name
-        }
+        string encoder = EncoderSample.EncoderOptions(settings);
 
         // Hardware encoders do not always repeat the SPS/PPS settings block in the stream,
         // but the tablet needs it. These options make ffmpeg put it in front of every keyframe.
@@ -793,10 +758,6 @@ class StreamSession : IStreamSession
             bitstreamFilters = "dump_extra=freq=keyframe," + bitstreamFilters;
         }
 
-        // ---------------- BITRATE: how much data per second the video may use ----------------
-        string rate = " -b:v " + settings.BitrateKbps + "k -maxrate " + settings.BitrateKbps
-            + "k -bufsize " + (settings.BitrateKbps / 2) + "k";
-
         // AVI chunks frame the local pipe so each encoded picture can be sent as
         // soon as it is complete. The container is stripped before tablet delivery.
         // Disable B frames to keep packet order equal to display order.
@@ -805,7 +766,7 @@ class StreamSession : IStreamSession
 
         // Probe a single frame locally. No screen contents are written to disk or USB.
         if (probe) output = " -bf 0 -frames:v 1 -f null -";
-        return input + encoder + rate + output;
+        return input + encoder + output;
     }
 
     // ==================================================================
@@ -867,19 +828,19 @@ class StreamSession : IStreamSession
         Stream toFfmpeg = ffmpeg.StandardInput.BaseStream;
         int fps = settings.Fps;
 
-        // Bitmap + Graphics that we reuse every frame (making new ones each time would be slow)
-        Bitmap shot = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        // Give GDI+ the actual pipe buffer. Its address remains stable until the bitmap is disposed.
+        byte[] frameBytes = GC.AllocateArray<byte>(checked(width * height * 4), pinned:true);
+        Bitmap shot = new Bitmap(width,height,width*4,PixelFormat.Format32bppArgb,
+            Marshal.UnsafeAddrOfPinnedArrayElement(frameBytes,0));
         Graphics graphics = Graphics.FromImage(shot);
-
-        // A plain byte array that holds one frame: width x height pixels, 4 bytes each
-        byte[] frameBytes = new byte[width * height * 4];
+        var pointer = new DesktopCursor();
 
         // Timing: we aim for one frame every (1/fps) second.
         // Stopwatch.GetTimestamp() counts in tiny "ticks"; Frequency = ticks per second.
         long ticksPerFrame = Stopwatch.Frequency / fps;
         long nextFrameAt = Stopwatch.GetTimestamp();
 
-        // Timing test numbers (reported in the log every 5 seconds when "Show FPS number" is ticked)
+        // Report detailed timings every five seconds with the live dashboard.
         bool timing = settings.ShowFps;
         long sumShotTicks = 0, maxShotTicks = 0;   // time to take the screenshot and copy it
         long sumWriteTicks = 0, maxWriteTicks = 0; // time spent waiting to hand the frame to ffmpeg
@@ -904,24 +865,8 @@ class StreamSession : IStreamSession
 
                 // (b) Windows screenshots do NOT include the mouse pointer,
                 // so we paint the pointer onto the screenshot ourselves.
-                Point cursorPos = Cursor.Position;
-                if (monitorBounds.Contains(cursorPos))
-                {
-                    Rectangle cursorBox = new Rectangle(
-                        cursorPos.X - monitorBounds.X,
-                        cursorPos.Y - monitorBounds.Y,
-                        32, 32);
-                    Cursors.Default.Draw(graphics, cursorBox);
-                }
-
-                // (c) Copy the pixels out of the bitmap into our byte array.
-                // LockBits = "let me look at the raw pixel memory for a moment".
-                BitmapData data = shot.LockBits(
-                    new Rectangle(0, 0, width, height),
-                    ImageLockMode.ReadOnly,
-                    PixelFormat.Format32bppArgb);
-                Marshal.Copy(data.Scan0, frameBytes, 0, frameBytes.Length);
-                shot.UnlockBits(data);
+                pointer.Draw(graphics,monitorBounds);
+                graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
 
                 long shotDone = Stopwatch.GetTimestamp(); // for the timing test
                 if (timing) frameStamps.Enqueue(frameStart); // the sending thread will match this to the picture
@@ -976,6 +921,7 @@ class StreamSession : IStreamSession
         {
             graphics.Dispose();
             shot.Dispose();
+            GC.KeepAlive(frameBytes);
         }
     }
 
@@ -994,6 +940,8 @@ class StreamSession : IStreamSession
         int framesThisSecond = 0;
         long bytesThisSecond = 0;
         Stopwatch fpsTimer = Stopwatch.StartNew();
+        using var host = Process.GetCurrentProcess();
+        TimeSpan cpu = TimeSpan.Zero;
 
         // Timing test: how long from "screenshot started" until "picture sent to the tablet"
         long sumPcTicks = 0, maxPcTicks = 0;
@@ -1004,10 +952,10 @@ class StreamSession : IStreamSession
         bool firstFrame = true;
         try
         {
+            if (settings.ShowFps) cpu = host.TotalProcessorTime + ffmpeg.TotalProcessorTime;
             AviFrameReader frames = new AviFrameReader(fromFfmpeg);
             int pictureSize;
             long blockedMs = 0;
-            RateControl rate = new();
             while ((pictureSize = frames.ReadInto(ref sendBuffer, 4)) != 0)
             {
                 PutInt(sendBuffer, 0, pictureSize);
@@ -1065,19 +1013,25 @@ class StreamSession : IStreamSession
                         int next = rate.Next(settings.BitrateKbps, maxBitrate, blockedMs, fpsTimer.ElapsedMilliseconds);
                         if (next != settings.BitrateKbps)
                         {
+                            rate.EncoderRestarted();
                             settings.BitrateKbps = next;
                             WriteLog("USB throughput changed. Reconnecting at " + next + " kbit/s.");
                             break; // New encoder starts with an independent keyframe.
                         }
                     }
-                    blockedMs = 0;
                     if (settings.ShowFps && statsHandler != null)
                     {
                         double seconds = fpsTimer.Elapsed.TotalSeconds;
-                        statsHandler($"{framesThisSecond / seconds:F1} FPS    {bytesThisSecond * 8 / seconds / 1000000:F1} Mbps    " +
-                            (settings.GpuCapture ? "GPU" : "Standard") + " capture    " + settings.Encoder +
-                            (settings.GpuCapture ? "" : $"    {Interlocked.Read(ref skippedCaptures)} missed slots"));
+                        host.Refresh();
+                        ffmpeg.Refresh();
+                        var used = host.TotalProcessorTime + ffmpeg.TotalProcessorTime;
+                        double load = (used-cpu).TotalSeconds/seconds/Environment.ProcessorCount;
+                        cpu = used;
+                        long memory = (host.WorkingSet64+ffmpeg.WorkingSet64)/1048576;
+                        statsHandler($"{framesThisSecond/seconds:F1} FPS  •  {bytesThisSecond*8/seconds/1e6:F1} Mbps  •  USB write {blockedMs} ms  •  CPU {load:P0}  •  {memory} MB\n"+
+                            $"{settings.Encoder}  •  {(settings.GpuCapture ? "GPU" : "Standard")}  •  {Interlocked.Read(ref skippedCaptures)} missed  {decoderStats}");
                     }
+                    blockedMs = 0;
                     framesThisSecond = 0;
                     bytesThisSecond = 0;
                     fpsTimer.Restart();
@@ -1143,6 +1097,17 @@ class StreamSession : IStreamSession
             {
                 string line = TouchMessage.ReadLine(reader);
                 if (line == null) return;
+                if (line.StartsWith("CAP ",StringComparison.Ordinal))
+                {
+                    if (DecoderReport.Parse(line,out var report))
+                    {
+                        int recommended = report.Recommended(settings.Fps);
+                        decoderStats = $"Tablet {report.Rendered} FPS • try {recommended}";
+                        ReportDecoder?.Invoke(report);
+                    }
+                    else WriteLog("Unrecognized tablet capability report. Check PC and APK versions.");
+                    continue;
+                }
                 if (settings.DisplayOnly || !running) continue;
                 if (settings.KeyboardText && TabletKeyboard.TryCharacter(line, out char key))
                 {
@@ -1159,6 +1124,8 @@ class StreamSession : IStreamSession
                 int px = monitorBounds.X + (int)Math.Round(fx * (monitorBounds.Width - 1), MidpointRounding.AwayFromZero);
                 int py = monitorBounds.Y + (int)Math.Round(fy * (monitorBounds.Height - 1), MidpointRounding.AwayFromZero);
 
+                px = Math.Clamp(px+settings.OffsetX,monitorBounds.Left,monitorBounds.Right-1);
+                py = Math.Clamp(py+settings.OffsetY,monitorBounds.Top,monitorBounds.Bottom-1);
                 if (action == 'H')
                 {
                     if (mouseFinger == -1) SetCursorPos(px, py);

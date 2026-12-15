@@ -22,6 +22,44 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+Test("preferred tablet selection is deterministic and never substitutes a different device", () =>
+{
+    var devices = TabletInfo.Devices("List of devices attached\r\na\tdevice\r\nb:5555\tdevice\r\nbad id\tdevice\noff\toffline\n");
+    Check(devices.Length == 2 && TabletInfo.Select(devices,"") == null,"ambiguous selection");
+    Check(TabletInfo.Select(devices,"b:5555")=="b:5555" && TabletInfo.Select(devices,"missing")==null,"wrong tablet");
+    Check(TabletInfo.Warning("1.1")!="" && TabletInfo.Warning("1.2")=="" && TabletInfo.Warning("2.0")!="","version mismatch");
+    Check(!TabletInfo.ValidSerial("a -s b"),"invalid serial accepted");
+});
+Test("saved tablet, calibration and startup options recover from backup", () =>
+{
+    string dir = Directory.CreateTempSubdirectory().FullName;
+    try
+    {
+        string path = Path.Combine(dir,"prefs");
+        var saved = new AppSettings { TabletSerial="abc", OffsetX=-15, OffsetY=17,
+            ReconnectMonitor=false, AutoStartStreaming=true };
+        Check(saved.Save(path) && saved.Save(path),"save failed");
+        File.WriteAllText(path,"broken");
+        var copy = AppSettings.Load(path);
+        Check(copy.TabletSerial=="abc" && copy.OffsetX==-15 && copy.OffsetY==17 &&
+            !copy.ReconnectMonitor && copy.AutoStartStreaming,"preferences lost");
+        Check(!saved.Save(Path.Combine(path,"bad")),"save failure hidden");
+    }
+    finally { Directory.Delete(dir,true); }
+});
+Test("decoder limits, dropped frames and protocol validation", () =>
+{
+    Check(DecoderReport.Parse("CAP 1 1920 1200 60 58 0",out var report) && report.Recommended(120)==60,"ignored decoder");
+    Check(DecoderReport.Parse("CAP 1 1920 1200 60 42 15",out report) && report.Recommended(60)<42,"ignored drops");
+    Check(!DecoderReport.Parse("CAP 2 1920 1200 60 60 0",out _) && !DecoderReport.Parse("CAP 1 1 1 999 0 -1",out _),"unsafe report");
+});
+Test("restart cooldown suppresses repeated bitrate changes", () =>
+{
+    var rate = new RateControl();
+    rate.EncoderRestarted();
+    for (int i=0;i<11;i++) Check(rate.Next(6000,8000,600,1000)==6000,"restarted too early");
+    Check(rate.Next(6000,8000,600,1000)==4500,"sustained congestion ignored");
+});
 Test("wheel bursts preserve momentum and stop at the requested offset", () =>
 {
     var scroll = new ScrollMotion();
@@ -843,6 +881,12 @@ Test("shutdown preparation reaches the active session and blocks new manual work
 
 if (args.Contains("--ffmpeg"))
 {
+    Test("stream benchmark measures throughput and first frame on libx264", () =>
+    {
+        var sample = EncoderSample.Measure(new AppSettings(),1280,720,CancellationToken.None);
+        Check(sample.HasValue && sample.Value.FirstFrameMs>0 && sample.Value.Fps>0,"incomplete benchmark");
+        Console.WriteLine(sample.Value);
+    });
     Test("real ffmpeg packets decode and carry SPS/PPS with both encoder header modes", () =>
     {
         foreach (bool global in new[] { false, true })

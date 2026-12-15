@@ -13,7 +13,6 @@ partial class MainForm
         quality = AddList(basic, "Quality", 3);
         quality.Items.AddRange(new[] { "Custom", "Low latency", "Balanced", "High quality" });
         quality.SelectedIndex = 0;
-        optionHelp.SetToolTip(quality, "Tests video capture and encoding locally. Resolution changes when you start or apply.");
     }
 
     // Subscribe after both the basic and advanced controls have been created
@@ -54,11 +53,11 @@ partial class MainForm
             var mode = await Task.Run(() =>
             {
                 TabletInfo tablet = null;
-                if (!display.Primary && choice == VideoPreset.HighQuality)
+                if (!display.Primary)
                 {
                     try
                     {
-                        tablet = TabletInfo.Read(args => CommandRunner.Run(ToolFinder.Find("adb"), args, 3000, token));
+                        tablet = TabletInfo.Read(args => CommandRunner.Run(ToolFinder.Find("adb"), args, 3000, token), candidate.TabletSerial);
                     }
                     catch (InvalidOperationException) { /* No unique tablet. Keep the current display mode. */ }
                 }

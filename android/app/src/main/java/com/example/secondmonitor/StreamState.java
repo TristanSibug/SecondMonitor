@@ -20,6 +20,18 @@ final class StreamState {
             throw new IOException("Invalid display size");
     }
 
+    static int[] scaledSize(int w, int h, int videoWidth, int videoHeight, int mode) {
+        if (mode == 0) return new int[]{w,h};
+        double x = (double)w/videoWidth, y = (double)h/videoHeight;
+        double scale = mode == 1 ? Math.min(x,y) : Math.max(x,y);
+        return new int[]{Math.max(1,(int)Math.round(videoWidth*scale)),
+                         Math.max(1,(int)Math.round(videoHeight*scale))};
+    }
+
+    static float coordinate(float pixel, int size, int offset) {
+        return Math.max(0,Math.min(1,(pixel+offset)/Math.max(1,size-1)));
+    }
+
     static int frameSize(int size) throws IOException {
         if (size != -1 && (size < 1 || size > MAX_FRAME)) throw new IOException("Bad frame size");
         return size;
@@ -39,6 +51,9 @@ final class StreamState {
             pending.addLast(batch);
             notifyAll();
             return true;
+        }
+        synchronized void telemetry(String line) {
+            if (pending.isEmpty()) offer(line); // Never displace touch transitions.
         }
         synchronized String take() throws InterruptedException {
             while (!closed && pending.isEmpty()) wait();

@@ -90,7 +90,8 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
         if ($advanced -eq [IntPtr]::Zero) { throw 'Missing Advanced settings button' }
         $before = [DashboardWindow]::Position($advanced)
         [DashboardWindow]::Click($advanced)
-        foreach ($caption in 'Streaming', 'Tablet input', 'Startup and tray', 'Tablet app and power', 'Adaptive bitrate (reconnects)') {
+        Start-Sleep -Milliseconds 350
+        foreach ($caption in 'Streaming', 'Tablet input', 'Startup and tray', 'Tablet app and power', 'Adjust bitrate for slow USB') {
             if ([DashboardWindow]::Find($window, $caption) -eq [IntPtr]::Zero) { throw "Missing $caption" }
         }
         if ([DashboardWindow]::Position($advanced).Left -ne $before.Left) {
@@ -103,7 +104,8 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
             throw 'Wheel did not scroll vertically with a stable margin'
         }
         [DashboardWindow]::Click($advanced)
-        if ([DashboardWindow]::Find($window, 'Adaptive bitrate (reconnects)') -ne [IntPtr]::Zero) {
+        Start-Sleep -Milliseconds 350
+        if ([DashboardWindow]::Find($window, 'Adjust bitrate for slow USB') -ne [IntPtr]::Zero) {
             throw 'Advanced settings did not collapse'
         }
         $log = [DashboardWindow]::Find($window, 'Activity log')

@@ -62,7 +62,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         surface.getHolder().addCallback(this);
         surface.setOnTouchListener((view, event) -> { touch(event); return true; });
         surface.setOnHoverListener((view,event) -> {
-            if (event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS || !prefs.getBoolean("pressure",false))
+            if (event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS || !prefs.getBoolean("pressure",true))
                 return false;
             if (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) touch(event);
             return true;
@@ -82,14 +82,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private void layoutVideo() {
         int w = root.getWidth(), h = root.getHeight();
         if (videoWidth <= 0 || w <= 0 || h <= 0) return;
-        int mode = prefs.getInt("scale", 0);
-        if (mode != 0) {
-            double x = (double)w/videoWidth, y = (double)h/videoHeight;
-            double scale = mode == 1 ? Math.min(x,y) : Math.max(x,y);
-            w = Math.max(1,(int)Math.round(videoWidth * scale));
-            h = Math.max(1,(int)Math.round(videoHeight * scale));
-        }
-        surface.setLayoutParams(new FrameLayout.LayoutParams(w,h,Gravity.CENTER));
+        int[] size = StreamState.scaledSize(w,h,videoWidth,videoHeight,prefs.getInt("scale",1));
+        FrameLayout.LayoutParams old = (FrameLayout.LayoutParams)surface.getLayoutParams();
+        if (old.width != size[0] || old.height != size[1])
+            surface.setLayoutParams(new FrameLayout.LayoutParams(size[0],size[1],Gravity.CENTER));
     }
 
     private void immersive() {
@@ -113,7 +109,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 "Portrait orientation", "Stylus only (ignore fingers)",
                 "Stylus pressure and hover (new PC app)", "Forward external keyboard text"};
         boolean[] selected = new boolean[keys.length];
-        for (int i=0; i<keys.length; i++) selected[i] = prefs.getBoolean(keys[i], false);
+        for (int i=0; i<keys.length; i++) selected[i] = prefs.getBoolean(keys[i], keys[i].equals("pressure"));
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Second Monitor")
             .setMultiChoiceItems(labels, selected, (d,i,value) -> {
                 prefs.edit().putBoolean(keys[i], value).apply();
@@ -164,7 +160,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             applyOptions();
         };
         new AlertDialog.Builder(this).setTitle("Video scaling").setView(scroll)
-            .setSingleChoiceItems(new String[]{"Stretch", "Fit", "Fill"}, prefs.getInt("scale",0),
+            .setSingleChoiceItems(new String[]{"Stretch", "Fit", "Fill"}, prefs.getInt("scale",1),
                 (d,i) -> { prefs.edit().putInt("scale",i).apply(); layoutVideo(); })
             .setNeutralButton("Test touch", (d,i) -> {
                 save.run();
@@ -272,7 +268,25 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             } catch (IOException | InterruptedException e) { close(); }
         }
 
+        // Optional reverse-channel telemetry. Older PCs ignore unknown input lines.
+        int decoderLimit(MediaCodec decoder, int width, int height) {
+            try {
+                MediaCodecInfo.VideoCapabilities video = decoder.getCodecInfo()
+                    .getCapabilitiesForType("video/avc").getVideoCapabilities();
+                double limit = video.getSupportedFrameRatesFor(width,height).getUpper();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    android.util.Range<Double> measured = video.getAchievableFrameRatesFor(width,height);
+                    if (measured != null) limit = Math.min(limit,measured.getUpper());
+                }
+                float refresh = getWindowManager().getDefaultDisplay().getRefreshRate();
+                return (int)Math.min(240,Math.round(Math.min(limit,refresh)));
+            } catch (RuntimeException unsupported) { return 0; }
+        }
+
         void drain(MediaCodec decoder, int width, int height) {
+            int limit = decoderLimit(decoder,width,height);
+            int count = 0, previousDrops = 0;
+            long since = 0;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             try {
                 while (!socket.isClosed()) {
@@ -287,6 +301,16 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     decoder.releaseOutputBuffer(index,true);
                     lastFrame = now();
                     frames.incrementAndGet();
+                    if (since == 0) since = lastFrame;
+                    else count++;
+                    if (lastFrame-since >= 3000) {
+                        int fps = Math.round(count*1000f/(lastFrame-since));
+                        int total = dropped.get();
+                        queue.telemetry("CAP 1 "+width+" "+height+" "+limit+" "+fps+" "+(total-previousDrops)+"\n");
+                        previousDrops = total;
+                        count = 0;
+                        since = lastFrame;
+                    }
                     if (!playing) {
                         playing = true;
                         runOnUiThread(() -> {
@@ -482,8 +506,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             if (!move && i != event.getActionIndex()) continue;
             int id = event.getPointerId(i);
             if (id < 0 || id >= last.length) continue;
-            float x = Math.max(0,Math.min(1,(event.getX(i)+prefs.getInt("X",0))/surface.getWidth()));
-            float y = Math.max(0,Math.min(1,(event.getY(i)+prefs.getInt("Y",0))/surface.getHeight()));
+            float x = StreamState.coordinate(event.getX(i),surface.getWidth(),prefs.getInt("X",0));
+            float y = StreamState.coordinate(event.getY(i),surface.getHeight(),prefs.getInt("Y",0));
             if (testing) {
                 stats.setText("Contact "+id+"   "+Math.round(x*(videoWidth-1))+", "+Math.round(y*(videoHeight-1)));
                 continue;
@@ -499,7 +523,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             } else if (!fingers.contains(id)) continue;
             if (!move && !down) fingers.remove(id);
             last[id] = x+" "+y;
-            boolean pressure = prefs.getBoolean("pressure",false) && event.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS;
+            boolean pressure = prefs.getBoolean("pressure",true) && event.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS;
             batch.append(pressure ? "P " : "T ").append(move ? 'M' : down ? 'D' : 'U').append(' ').append(id)
                 .append(' ').append(last[id]);
             if (pressure) batch.append(' ').append(Math.max(0,Math.min(1024,Math.round(event.getPressure(i)*1024))));

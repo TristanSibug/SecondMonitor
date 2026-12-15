@@ -16,6 +16,7 @@ sealed class StreamEngine
     public event Action<string> Stats;
 
     public StreamEngine(Func<string, IStreamSession> createSession) { this.createSession = createSession; }
+    public string ActiveTablet => session?.DeviceSerial ?? activeSettings?.TabletSerial;
     public bool HasActiveRun => activeSettings != null;
 
     public bool Start(AppSettings settings, MonitorTarget screen)

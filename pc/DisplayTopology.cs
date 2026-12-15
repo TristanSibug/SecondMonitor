@@ -148,6 +148,11 @@ static class DisplayTopology
             var activePaths = current.Paths.Where(p => api.SourceName(p.Source) == monitor.DeviceName).ToArray();
             if (activePaths.Length == 1)
             {
+                monitor.Connection = activePaths[0].Target.Technology switch {
+                    0 => "VGA", 4 => "DVI", 5 => "HDMI", 10 => "DisplayPort",
+                    11 or 0x80000000 => "Internal panel", 15 => "Miracast",
+                    16 => "Indirect wired", 17 => "Virtual display", _ => "Windows display"
+                };
                 monitor.TargetKey = TargetKey(activePaths[0].Target);
                 monitor.Identity = api.Identity(activePaths[0].Target);
                 if (!monitor.Primary && layouts != null) Remember(layouts, api, current, activePaths[0]);

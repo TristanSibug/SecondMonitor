@@ -30,6 +30,11 @@ static class VideoPresets
             VideoPreset.Balanced => new TabletInfo { Width = 1920, Height = 1080 },
             _ => tablet
         };
+        if (tablet != null && tablet.Width > 0 && tablet.Height > 0 && choice != VideoPreset.HighQuality)
+        {
+            target.Width = Math.Min(target.Width,tablet.Width);
+            target.Height = (int)Math.Round((double)target.Width * tablet.Height/tablet.Width);
+        }
         ModeInfo mode = secondary ? target?.BestMode(modes, options.Fps) : null;
         options.Resolution = mode?.Key ?? "";
         return mode;

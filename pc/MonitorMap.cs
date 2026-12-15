@@ -11,6 +11,34 @@ sealed class MonitorMap : Control
     int selectedIndex = -1;
     DashboardStyle style = DashboardStyle.Light;
     Bitmap frame;
+    public event Action<int> Selected;
+    readonly ToolTip hint = new();
+    Rectangle[] targets = Array.Empty<Rectangle>();
+    int hovered = -1;
+
+    int Hit(Point location) => Array.FindIndex(targets, r => r.Contains(location));
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        int i = Hit(e.Location);
+        if (e.Button == MouseButtons.Left && i >= 0) Selected?.Invoke(i);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        int i = Hit(e.Location);
+        if (i == hovered) return;
+        hovered = i;
+        Cursor = i < 0 ? Cursors.Default : Cursors.Hand;
+        if (i < 0) { hint.SetToolTip(this,null); return; }
+        var display = screens[i];
+        var mode = DisplayModes.GetCurrent(display.DeviceName);
+        hint.SetToolTip(this,$"{display.DeviceName} • {display.Connection} • Connected\n"+
+            $"{display.Bounds.Width} × {display.Bounds.Height} • {mode?.Hz.ToString() ?? "?"} Hz");
+    }
+
     bool dirty = true;
 
     public MonitorMap()
@@ -23,6 +51,12 @@ sealed class MonitorMap : Control
     public void SetDisplays(DesktopMonitor[] displays, int selected, DashboardStyle palette)
     {
         if (screens == displays && selectedIndex == selected && style == palette) return;
+        if (screens != displays)
+        {
+            hovered = -1;
+            targets = Array.Empty<Rectangle>();
+            hint.SetToolTip(this,null);
+        }
         screens = displays;
         selectedIndex = selected;
         style = palette;
@@ -53,7 +87,7 @@ sealed class MonitorMap : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) frame?.Dispose();
+        if (disposing) { hint.Dispose(); frame?.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -66,6 +100,7 @@ sealed class MonitorMap : Control
             for (int y = gap; y < Height-4; y += gap)
                 g.FillEllipse(dot, x, y, 2, 2);
         if (screens == null) return;
+        targets = new Rectangle[screens.Length];
         var active = screens.Where(s => s.Attached && !s.Bounds.IsEmpty).ToArray();
         if (active.Length == 0)
         {
@@ -84,6 +119,7 @@ sealed class MonitorMap : Control
                 (Height-all.Height*scale)/2 + (s.Bounds.Y-all.Y)*scale,s.Bounds.Width*scale,s.Bounds.Height*scale));
             r.Inflate(-gap/8,-gap/8);
             if (r.Width <= 0 || r.Height <= 0) continue;
+            targets[i] = r;
             DashboardStyle.Round(g, r, gap/2, i == selectedIndex ? style.Primary : style.Monitor);
             string caption = s.Primary && r.Width > 4*gap ? i + "  Main" : i.ToString();
             TextRenderer.DrawText(g,caption,label,r,Color.White,

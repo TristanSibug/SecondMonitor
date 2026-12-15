@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="WindowsDashboard/**/*.cs" />
+    <Compile Include="../pc/Performance.cs" />
     <Compile Include="../pc/ScrollMotion.cs" />
     <Compile Include="../pc/VideoPreset.cs" />
     <Compile Include="../pc/StreamRecovery.cs" />

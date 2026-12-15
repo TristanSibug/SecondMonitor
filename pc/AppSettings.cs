@@ -43,6 +43,10 @@ class AppSettings
     public bool DisplayOnly;
     public bool AutoFallback;
     public bool AdaptiveRate;
+    public bool ReconnectMonitor = true;
+    public string TabletSerial = "";
+    public int OffsetX = 0;
+    public int OffsetY = 0;
     public bool DarkTheme;
     public bool StartOnKnownTablet;
     public bool KeyboardText;
@@ -125,6 +129,10 @@ class AppSettings
             else if (name == "DisplayOnly" && bool.TryParse(value, out flag)) s.DisplayOnly = flag;
             else if (name == "AutoFallback" && bool.TryParse(value, out flag)) s.AutoFallback = flag;
             else if (name == "AdaptiveRate" && bool.TryParse(value, out flag)) s.AdaptiveRate = flag;
+            else if (name == "ReconnectMonitor" && bool.TryParse(value, out flag)) s.ReconnectMonitor = flag;
+            else if (name == "TabletSerial" && TabletInfo.ValidSerial(value)) s.TabletSerial = value;
+            else if (name == "OffsetX" && int.TryParse(value, out number)) s.OffsetX = Math.Clamp(number,-200,200);
+            else if (name == "OffsetY" && int.TryParse(value, out number)) s.OffsetY = Math.Clamp(number,-200,200);
             else if (name == "DarkTheme" && bool.TryParse(value, out flag)) s.DarkTheme = flag;
             else if (name == "StartOnKnownTablet" && bool.TryParse(value, out flag)) s.StartOnKnownTablet = flag;
             else if (name == "KeyboardText" && bool.TryParse(value, out flag)) s.KeyboardText = flag;
@@ -145,7 +153,7 @@ class AppSettings
     // ------------------------------------------------------------------
     // Save: write every option into settings.txt
     // ------------------------------------------------------------------
-    public void Save() => Save(FilePath());
+    public bool Save() => Save(FilePath());
     internal bool Save(string path)
     {
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -175,6 +183,10 @@ class AppSettings
                 "DisplayOnly=" + DisplayOnly,
                 "AutoFallback=" + AutoFallback,
                 "AdaptiveRate=" + AdaptiveRate,
+                "ReconnectMonitor=" + ReconnectMonitor,
+                "TabletSerial=" + TabletSerial,
+                "OffsetX=" + OffsetX,
+                "OffsetY=" + OffsetY,
                 "DarkTheme=" + DarkTheme,
                 "StartOnKnownTablet=" + StartOnKnownTablet,
                 "KeyboardText=" + KeyboardText,

@@ -32,7 +32,7 @@ partial class MainForm : Form
     // ------------------------------------------------------------------
     // The engine that does the real work, and the options being used
     // ------------------------------------------------------------------
-    StreamEngine engine = new StreamEngine(serial => new StreamSession(serial));
+    readonly StreamEngine engine;
     AppSettings settings;
 
     // ------------------------------------------------------------------
@@ -129,6 +129,14 @@ partial class MainForm : Form
     // ==================================================================
     public MainForm()
     {
+        engine = new StreamEngine(serial => {
+            var session = new StreamSession(serial);
+            session.ReportDecoder += report => {
+                string device = session.DeviceSerial;
+                RunOnUi(() => DecoderUpdate(device,report));
+            };
+            return session;
+        });
         settings = AppSettings.Load();
         monitorConfiguration = new WindowsMonitorConfiguration(settings.MonitorName);
 
@@ -150,6 +158,7 @@ partial class MainForm : Form
         ApplyTheme();
 
         // From now on, react when you change these
+        resolutionBox.SelectedIndexChanged += (_,_) => UpdateResolutionControls();
         WireQualityEvents();
         monitorBox.SelectedIndexChanged += OnMonitorChanged;
         runWithWindowsCheck.CheckedChanged += OnRunWithWindowsChanged;
@@ -228,16 +237,16 @@ partial class MainForm : Form
         resolutionBox = AddList(basic, "Resolution", 1, 260);
         applyResButton = new DashboardButton { Text = "Apply" };
         applyResButton.SetBounds(456, 44, 88, 34);
-        applyResButton.Click += delegate { ApplySelectedResolution(); };
+        applyResButton.Click += async (_,_) => await ApplySelectedResolution();
         basic.Controls.Add(applyResButton);
         fpsBox = AddNumber(basic, "Frames per second", 2, 10, 120, 5);
 
         encoderBox = AddList(advanced, "Video encoder", 0);
         encoderBox.Items.AddRange(EncoderNames);
-        captureBox = AddList(advanced, "Screen capture", 1);
+        captureBox = AddList(advanced, "Capture method", 1);
         captureBox.Items.Add("Standard (CPU capture, most compatible)");
         captureBox.Items.Add("GPU capture (experimental, lightest)");
-        bitrateBox = AddNumber(advanced, "Bitrate (kbit/s)", 2, 1000, 50000, 1000);
+        bitrateBox = AddNumber(advanced, "Video bitrate (kbit/s)", 2, 1000, 50000, 1000);
         threadsBox = AddNumber(advanced, "CPU threads (0 = auto)", 3, 0, 16, 1);
         gpuOutputBox = AddNumber(advanced, "GPU display (−1 = auto)", 4, -1, 15, 1);
 
@@ -263,32 +272,30 @@ partial class MainForm : Form
 
         var streaming = Options("Streaming");
         priorityCheck = AddCheck(streaming, "Lower priority (game gets CPU first)", 0, 26);
-        showFpsCheck = AddCheck(streaming, "Show FPS number", 278, 26);
+        showFpsCheck = AddCheck(streaming, "Live performance dashboard", 278, 26);
         fallback = AddCheck(streaming, "Allow automatic fallback", 0, 56);
-        adaptive = AddCheck(streaming, "Adaptive bitrate (reconnects)", 278, 56);
+        adaptive = AddCheck(streaming, "Adjust bitrate for slow USB", 278, 56);
 
         var input = Options("Tablet input");
         displayOnly = AddCheck(input, "Display only (disable input)", 0, 26);
-        touchCheck = AddCheck(input, "Real touchscreen input (swipe)", 278, 26);
+        touchCheck = AddCheck(input, "Use Windows touch gestures", 278, 26);
         keyboard = AddCheck(input, "Allow tablet keyboard text", 0, 56);
         rightClick = AddCheck(input, "Long press for right click", 278, 56);
 
         var startup = Options("Startup and tray");
         runWithWindowsCheck = AddCheck(startup, "Run when Windows starts", 0, 26);
-        autoStartCheck = AddCheck(startup, "Start streaming when opened", 278, 26);
+        autoStartCheck = AddCheck(startup, "Stream on launch", 278, 26);
         startInTrayCheck = AddCheck(startup, "Start hidden in the tray", 0, 56);
         closeToTrayCheck = AddCheck(startup, "Keep running in tray when closed", 278, 56);
 
         var tablet = Options("Tablet app and power");
         autoOpenCheck = AddCheck(tablet, "Open tablet app automatically", 0, 26);
         closeTabletCheck = AddCheck(tablet, "Close tablet app when stopped", 278, 26);
-        knownTablet = AddCheck(tablet, "Start on saved tablet connection", 0, 56);
+        knownTablet = AddCheck(tablet, "Start when saved tablet connects", 0, 56);
         pauseAtDisplayTimeoutCheck = AddCheck(tablet, "Pause at Windows display timeout", 278, 56);
-        advanced.Size = new Size(544, tablet.Bottom);
-        const string pauseHelp = "Pauses streaming when Windows turns off its display.\n" +
-            "The tablet follows its own screen timeout. Streaming resumes when the Windows display wakes.";
-        pauseAtDisplayTimeoutCheck.AccessibleDescription = pauseHelp;
-        optionHelp.SetToolTip(pauseAtDisplayTimeoutCheck, pauseHelp);
+        reconnect = AddCheck(advanced, "Reconnect saved monitor on launch", 0, tablet.Bottom+12);
+        reconnect.Width = 350;
+        advanced.Size = new Size(544, tablet.Bottom+44);
 
         startButton = new DashboardButton(ButtonKind.Start) { Text = "Start streaming" };
         startButton.Font = new Font("Segoe UI Semibold", 10);
@@ -553,6 +560,14 @@ partial class MainForm : Form
     {
         if (loading) return;
         SetRunWithWindows(runWithWindowsCheck.Checked);
+        bool actual = IsRunWithWindows();
+        if (actual != runWithWindowsCheck.Checked)
+        {
+            loading = true;
+            runWithWindowsCheck.Checked = actual;
+            loading = false;
+            MessageBox.Show(this,"Windows could not change the startup registration. Check your account permissions.");
+        }
     }
 
     // ==================================================================
@@ -711,7 +726,7 @@ partial class MainForm : Form
     // selected monitor is NOT your main screen (we never change your main screen).
     void UpdateResolutionControls()
     {
-        bool canChange = !working && !isRunningNow && !changingMonitor && !stopping && monitorBox.SelectedIndex >= 0;
+        bool canChange = !checkingSetup && !working && !isRunningNow && !changingMonitor && !stopping && monitorBox.SelectedIndex >= 0;
 
         if (screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length
             && (screens[monitorBox.SelectedIndex].Primary || !screens[monitorBox.SelectedIndex].Attached))
@@ -720,7 +735,7 @@ partial class MainForm : Form
         }
 
         resolutionBox.Enabled = canChange;
-        applyResButton.Enabled = canChange;
+        applyResButton.Enabled = canChange && resolutionBox.SelectedItem is ModeInfo;
     }
 
     // Runs when you pick a different monitor in the list
@@ -735,7 +750,7 @@ partial class MainForm : Form
     // ApplySelectedResolution: changes the selected monitor to the chosen
     // resolution. Returns true if that worked (or if there was nothing to do).
     // ==================================================================
-    bool ApplySelectedResolution()
+    async Task<bool> ApplySelectedResolution()
     {
         ModeInfo mode = resolutionBox.SelectedItem as ModeInfo;
         if (mode == null)
@@ -757,18 +772,41 @@ partial class MainForm : Form
             return false;
         }
 
-        string message;
-        bool ok = DisplayModes.Apply(s.DeviceName, mode, out message);
-        AppendLog(message);
-
-        if (ok)
+        if (working || changingMonitor || isRunningNow || stopping || checkingSetup) return false;
+        working = true;
+        SetAdvancedEnabled(false);
+        fpsBox.Enabled = false;
+        UpdateMonitorControls();
+        try
         {
-            // Give Windows a moment to finish switching, then re-read the monitors
-            Thread.Sleep(1000);
+            var token = appClosing.Token;
+            var result = await Task.Run(() => {
+                bool applied = DisplayModes.Apply(s.DeviceName,mode,out string detail);
+                return (applied,detail);
+            }, token);
+            if (token.IsCancellationRequested) return false;
+            AppendLog(result.detail);
+            if (!result.applied) { ShowLog(true); return false; }
+            bool ready = await MonitorActivation.StartWhenReadyAsync(() =>
+                DisplayModes.GetCurrent(s.DeviceName)?.Key == mode.Key &&
+                Array.Exists(Screen.AllScreens, x => x.DeviceName == s.DeviceName &&
+                    x.Bounds.Size == new Size(mode.Width,mode.Height)), () => {}, token, 5000);
+            if (token.IsCancellationRequested) return false;
             RefreshMonitors();
+            var target = monitorBox.SelectedIndex < 0 ? null : screens[monitorBox.SelectedIndex];
+            if (ready && target != null && target.Attached && !target.Primary &&
+                target.DeviceName == s.DeviceName && target.Identity == s.Identity) return true;
+            AppendLog("Display changed or did not become ready. Refresh before retrying.");
+            ShowLog(true);
         }
-
-        return ok;
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!IsDisposed) AppendLog(ex.Message); }
+        finally
+        {
+            working = false;
+            if (!IsDisposed && !appClosing.IsCancellationRequested) SetRunning(engine.HasActiveRun);
+        }
+        return false;
     }
 
     // ==================================================================
@@ -796,6 +834,7 @@ partial class MainForm : Form
         displayOnly.Checked = settings.DisplayOnly;
         fallback.Checked = settings.AutoFallback;
         adaptive.Checked = settings.AdaptiveRate;
+        reconnect.Checked = settings.ReconnectMonitor;
         knownTablet.Checked = settings.StartOnKnownTablet;
         keyboard.Checked = settings.KeyboardText;
         rightClick.Checked = settings.LongPressRightClick;
@@ -825,9 +864,9 @@ partial class MainForm : Form
     void ReadControlsIntoSettings()
     {
         settings.Preset = (VideoPreset)quality.SelectedIndex;
-        settings.MonitorIndex = monitorBox.SelectedIndex;
         if (screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length)
         {
+            settings.MonitorIndex = monitorBox.SelectedIndex;
             settings.MonitorName = screens[monitorBox.SelectedIndex].DeviceName;
             settings.MonitorIdentity = screens[monitorBox.SelectedIndex].Identity ?? "";
         }
@@ -849,6 +888,7 @@ partial class MainForm : Form
         settings.DisplayOnly = displayOnly.Checked;
         settings.AutoFallback = fallback.Checked;
         settings.AdaptiveRate = adaptive.Checked;
+        settings.ReconnectMonitor = reconnect.Checked;
         settings.StartOnKnownTablet = knownTablet.Checked;
         settings.KeyboardText = keyboard.Checked;
         settings.LongPressRightClick = rightClick.Checked;
@@ -878,7 +918,6 @@ partial class MainForm : Form
         startButton.Enabled = !isRunning;
         stopButton.Enabled = isRunning;
         UpdateMonitorControls();
-        UpdateResolutionControls(); // resolution controls also depend on the main-screen check
 
         if (!isRunning) statsLabel.Text = "";
     }
@@ -905,14 +944,21 @@ partial class MainForm : Form
         DesktopMonitor selected = screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length
             ? screens[monitorBox.SelectedIndex] : null;
         bool busy = working || changingMonitor || stopping;
+        bool ambiguous = settings?.TabletSerial == "" && devices.Length > 1;
         monitorToggleButton.Text = selected != null && selected.Attached ? "Disconnect monitor" : "Connect monitor";
         monitorToggleButton.Enabled = !busy && !checkingSetup && selected != null && !selected.Primary && !ShutdownGuard.IsShuttingDown;
-        startButton.Enabled = !busy && !checkingSetup && !isRunningNow && selected != null && selected.Attached;
+        startButton.Enabled = !ambiguous && !busy && !checkingSetup && !isRunningNow && selected != null && selected.Attached;
         quality.Enabled = startButton.Enabled;
         stopButton.Enabled = !busy && isRunningNow;
         monitorBox.Enabled = !busy && !isRunningNow;
         refreshButton.Enabled = !busy && !isRunningNow;
         checkSetupButton.Enabled = !busy && !checkingSetup && !isRunningNow;
+        UpdateResolutionControls();
+        ExplainDisabled(startButton,ambiguous ? "Choose a tablet in Tablet and tools." : "Connect a display and finish setup checks first.");
+        ExplainDisabled(monitorToggleButton,selected?.Primary == true ? "Windows protects the main screen." :
+            "Select a secondary monitor and wait for any pending operation.");
+        ExplainDisabled(applyResButton,"Choose a resolution for a connected secondary display while stopped.");
+        ExplainDisabled(checkSetupButton,"Stop streaming and finish pending operations first.");
     }
 
     // ==================================================================
@@ -920,7 +966,7 @@ partial class MainForm : Form
     // 'interactive' is true when YOU pressed Start (we may show a message box),
     // false when the program started streaming by itself at startup.
     // ==================================================================
-    void TryStart(bool interactive, bool preserveDisplayMode = false)
+    async void TryStart(bool interactive, bool preserveDisplayMode = false)
     {
         if (working || checkingSetup || changingMonitor || stopping || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
         if (screens == null || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length)
@@ -937,9 +983,9 @@ partial class MainForm : Form
         }
 
         ReadControlsIntoSettings();
-        settings.Save(); // remember these choices for next time
-
         DesktopMonitor chosen = screens[monitorBox.SelectedIndex];
+        SaveSettings(interactive);
+        if (monitorBox.SelectedIndex < 0 || screens[monitorBox.SelectedIndex] != chosen) return;
         Screen active = Array.Find(Screen.AllScreens, screen => screen.DeviceName == chosen.DeviceName);
         if (!chosen.Attached || active == null)
         {
@@ -955,7 +1001,7 @@ partial class MainForm : Form
             ModeInfo current = DisplayModes.GetCurrent(chosen.DeviceName);
             if (current == null || current.Key != wanted.Key)
             {
-                if (!ApplySelectedResolution()) return; // it already wrote the reason in the log
+                if (!await ApplySelectedResolution() || appClosing.IsCancellationRequested) return; // it already wrote the reason in the log
                 active = Array.Find(Screen.AllScreens, screen => screen.DeviceName == chosen.DeviceName);
                 if (active == null) { AppendLog("The selected monitor is no longer connected."); return; }
             }
@@ -967,7 +1013,9 @@ partial class MainForm : Form
         }
 
         requireDetach = true;
-        bool started = engine.Start(settings, new MonitorTarget(chosen.DeviceName, active.Bounds));
+        var run = settings.Copy();
+        if (run.TabletSerial == "" && devices.Length == 1) run.TabletSerial = devices[0];
+        bool started = engine.Start(run, new MonitorTarget(chosen.DeviceName, active.Bounds));
         SetRunning(started);
     }
 
@@ -1015,7 +1063,6 @@ partial class MainForm : Form
         if (stopping || changingMonitor) return;
         stopping = true;
         UpdateMonitorControls();
-        UpdateResolutionControls();
         statusLabel.Text = "Stopping…";
         try
         {
@@ -1038,7 +1085,10 @@ partial class MainForm : Form
             if (selected == null) { AppendLog("Saved monitor is unavailable. Select a monitor to continue."); return; }
             monitorBox.SelectedIndex = Array.IndexOf(screens, selected);
             if (!selected.Attached && !selected.Primary)
-                await ChangeMonitorAsync(); // Launch reconnects and starts, regardless of AutoStartStreaming.
+            {
+                if (settings.ReconnectMonitor && (!string.IsNullOrEmpty(settings.MonitorIdentity) || !string.IsNullOrEmpty(settings.MonitorName)))
+                    await ChangeMonitorAsync(settings.AutoStartStreaming);
+            }
             else if (settings.AutoStartStreaming)
                 TryStart(false);
         }
@@ -1050,7 +1100,7 @@ partial class MainForm : Form
         await ChangeMonitorAsync();
     }
 
-    async Task ChangeMonitorAsync()
+    async Task ChangeMonitorAsync(bool startAfterConnect = true)
     {
         if (changingMonitor || stopping || checkingSetup || ShutdownGuard.IsShuttingDown ||
             appClosing.IsCancellationRequested || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length) return;
@@ -1061,10 +1111,9 @@ partial class MainForm : Form
         bool closeTablet = closeTabletCheck.Checked;
         bool changed = false;
         ReadControlsIntoSettings();
-        settings.Save(); // Persist the chosen target even if the app exits while detached.
+        SaveSettings(Visible);
         changingMonitor = true;
         UpdateMonitorControls();
-        UpdateResolutionControls();
         try
         {
             string message = await Task.Run(() =>
@@ -1087,7 +1136,7 @@ partial class MainForm : Form
                 }, () =>
                 {
                     changingMonitor = false;
-                    TryStart(false, true);
+                    if (startAfterConnect) TryStart(false, true);
                 }, appClosing.Token);
                 if (!started && !IsDisposed && !appClosing.IsCancellationRequested && !ShutdownGuard.IsShuttingDown)
                     AppendLog("Monitor connected, but Windows has not made it ready for capture yet. Press Start when available.");
@@ -1109,6 +1158,7 @@ partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        ApplyTitleBar();
         displayPowerRegistration = DisplayPowerNotifications.Register(Handle);
         if (displayPowerRegistration == IntPtr.Zero)
             RunOnUi(() => AppendLog("Windows display power notifications are unavailable."));
@@ -1164,14 +1214,19 @@ partial class MainForm : Form
             return;
         }
 
-        appClosing.Cancel();
-
         // Really closing: remember the options and shut everything down
-        if (monitorBox.SelectedIndex >= 0 && encoderBox.SelectedIndex >= 0)
+        if (encoderBox.SelectedIndex >= 0)
         {
             ReadControlsIntoSettings();
-            settings.Save();
+            if (!SaveSettings(!windowsIsEnding, notify:false) && !windowsIsEnding &&
+                MessageBox.Show(this,"Exit without saving your changes?","Settings",MessageBoxButtons.YesNo) != DialogResult.Yes)
+            {
+                e.Cancel = true;
+                exitRequested = false;
+                return;
+            }
         }
+        appClosing.Cancel();
         // Windows shutting down / logging off: no adb is possible any more, so only say goodbye
         // through the video connection. (Normally this was already done by SessionEnding.)
         if (!windowsIsEnding && closeTabletCheck.Checked)

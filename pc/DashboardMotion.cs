@@ -26,9 +26,10 @@ partial class MainForm
     {
         motion.Tick += AdvanceMotion;
         Disposed += (_,_) => motion.Dispose();
-        Scroll += (_,_) => scrolling = false;
+
         VisibleChanged += (_,_) => {
             if (Visible || IsDisposed || Disposing) return;
+            FinishSections();
             motion.Stop();
             scrolling = fading = false;
             ApplyTheme();
@@ -41,16 +42,16 @@ partial class MainForm
         {
             field.MouseWheel += (_, e) => {
                 if (field is ComboBox { DroppedDown: true } || field is NumericUpDown { ContainsFocus: true }) return;
-                if (VScroll && e is HandledMouseEventArgs wheel) OnMouseWheel(wheel);
+                if (ScrollLimit > 0 && e is HandledMouseEventArgs wheel) OnMouseWheel(wheel);
             };
         }
     }
 
-    int ScrollLimit => Math.Max(0, DisplayRectangle.Height - ClientSize.Height);
+    int ScrollLimit => AutoScroll ? 0 : Math.Max(0, LogicalToDeviceUnits(18) + dashboard.Height - ClientSize.Height);
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        if (!VScroll) { base.OnMouseWheel(e); return; }
+        if (AutoScroll || ScrollLimit == 0) { base.OnMouseWheel(e); return; }
         if (e is HandledMouseEventArgs wheel) wheel.Handled = true;
         int lines = SystemInformation.MouseWheelScrollLines;
         if (lines == 0 || e.Delta == 0) return;
@@ -61,13 +62,14 @@ partial class MainForm
 
     void Reveal(Control control)
     {
-        if (VScroll) ScrollBy(AutoScrollPosition.Y - ScrollToControl(control).Y, replace: true);
-        else if (HScroll) ScrollControlIntoView(control);
+        if (AutoScroll) { ScrollControlIntoView(control); return; }
+        int delta = dashboard.Top + control.Bottom + LogicalToDeviceUnits(12) - ClientSize.Height;
+        if (delta > 0) ScrollBy(delta, replace:true);
     }
 
     void ScrollBy(double delta, bool replace = false)
     {
-        int current = -AutoScrollPosition.Y;
+        int current = offset;
         if (replace || current != scroll.Offset || (!scrolling && scroll.Moving))
         {
             scroll.Reset(current);
@@ -80,10 +82,13 @@ partial class MainForm
         else SetOffset(scroll.Finish());
     }
 
-    void SetOffset(int offset)
+    void SetOffset(int value)
     {
-        if (offset != -AutoScrollPosition.Y)
-            AutoScrollPosition = new Point(-AutoScrollPosition.X, offset);
+        if (AutoScroll) return;
+        offset = Math.Clamp(value,0,ScrollLimit);
+        dashboard.Top = LogicalToDeviceUnits(18)-offset;
+        rail.Visible = ScrollLimit > 0;
+        rail.Invalidate();
     }
 
     void ChangeTheme()
@@ -97,8 +102,9 @@ partial class MainForm
 
     void AdvanceMotion(object sender, EventArgs args)
     {
+        AdvanceSections();
         // Let a scrollbar drag, keyboard navigation or a collapsed section take over.
-        if (scrolling && (!VScroll || scroll.Offset != -AutoScrollPosition.Y)) scrolling = false;
+        if (scrolling && (ScrollLimit == 0 || scroll.Offset != offset)) scrolling = false;
         if (scrolling)
         {
             long now = Stopwatch.GetTimestamp();
@@ -115,6 +121,6 @@ partial class MainForm
             ApplyTheme(themeFrom + (target-themeFrom)*ease);
             fading = t < 1;
         }
-        if (!scrolling && !fading) motion.Stop();
+        if (!scrolling && !fading && sections.Count == 0) motion.Stop();
     }
 }

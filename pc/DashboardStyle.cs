@@ -10,7 +10,7 @@ sealed class DashboardStyle(double darkness)
     public static readonly DashboardStyle Dark = new(1);
     public readonly double Darkness = darkness;
 
-    static Color Blend(double fraction, int light, int dark)
+    public static Color Blend(double fraction, int light, int dark)
     {
         int Channel(int shift)
         {
@@ -249,10 +249,17 @@ sealed class DashboardCheck : CheckBox
         {
             box.X = Width-box.Width-2;
             text.X = 0;
-            DashboardStyle.Round(g, box, size/2, Checked ? Style.Primary : Style.Muted);
-            int pad = LogicalToDeviceUnits(3);
+            float diameter = box.Height;
+            float cy = Height/2f;
+            float left = box.X + diameter/2;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.FillEllipse(Brushes.White, box.X+pad+(int)Math.Round(Style.Darkness*size), box.Y+pad, size-2*pad-1, size-2*pad-1);
+            using var track = new Pen(DashboardStyle.Blend(Style.Darkness,0x65748B,0x3369D5), diameter) {
+                StartCap = LineCap.Round, EndCap = LineCap.Round
+            };
+            g.DrawLine(track,left,cy,left+diameter,cy);
+            float radius = diameter/3;
+            float cx = left + (float)Style.Darkness*diameter;
+            g.FillEllipse(Brushes.White,cx-radius,cy-radius,2*radius,2*radius);
         }
         else
         {

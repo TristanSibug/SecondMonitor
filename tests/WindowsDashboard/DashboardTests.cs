@@ -58,13 +58,22 @@ partial class MainForm
             return bitmap.GetPixel(map.Width/3, map.Height/3).ToArgb();
         }
         int original = LeftDisplayColor();
-        form.AutoScrollPosition = new Point(0, map.Bottom);
-        form.AutoScrollPosition = Point.Empty;
+        form.SetOffset(map.Bottom);
+        Check(form.offset > 0 && form.rail.Visible, "Custom scrollbar moves the dashboard");
+        form.SetOffset(0);
+        Check(inputs.All(c => !string.IsNullOrWhiteSpace(form.optionHelp.GetToolTip(c))), "Advanced fields have guidance");
+        Check(form.priorityCheck.Text == "Lower priority (game gets CPU first)" &&
+            form.fallback.Text == "Allow automatic fallback" &&
+            form.gpuOutputBox.AccessibleName == "GPU display (−1 = auto)" &&
+            form.threadsBox.AccessibleName == "CPU threads (0 = auto)", "Preserved setting labels");
         Check(original == DashboardStyle.Dark.Monitor.ToArgb() && LeftDisplayColor() == original,
             "Monitor diagram survives a scroll away and back");
         form.SetRunning(false);
         Check(inputs.All(c => c.Enabled), "Stopping unlocks advanced inputs");
-        form.monitorBox.SelectedIndex = 0;
+        typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic).Invoke(map,new object[] {
+                new MouseEventArgs(MouseButtons.Left,1,map.Width/3,map.Height/3,0) });
+        Check(form.monitorBox.SelectedIndex == 0,"Map click selects the corresponding monitor");
         Check(LeftDisplayColor() == DashboardStyle.Dark.Primary.ToArgb(), "Monitor selection refreshes the diagram");
         form.displayOnly.Checked = true;
         form.SetAdvancedEnabled(false);

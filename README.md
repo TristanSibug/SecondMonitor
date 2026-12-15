@@ -67,8 +67,7 @@ touchscreen.
 - Connect the virtual monitor when you need it, and disconnect it when you are done.
   Disconnecting removes it from the active Windows desktop so windows no longer
   remain on an unused display
-- Automatically reconnect the saved secondary monitor on launch and start streaming
-  after connecting
+- Choose separately whether to reconnect the saved monitor and stream on launch
 - Remember the monitor's resolution and desktop position across disconnects and
   app restarts
 - A settings window: pick the monitor, resolution, encoder and frame rate. No command line
@@ -225,18 +224,16 @@ the setup tested by the author.
 
 ### Automatic start
 
-When you launch Second Monitor with your saved secondary monitor disconnected,
-the program reconnects it and starts streaming automatically. This works even
-when **Start streaming when opened** is unchecked.
-
-When the saved monitor is already connected, **Start streaming when opened**
-controls whether launching the app starts streaming.
+**Reconnect saved monitor on launch** restores a previously selected secondary
+monitor when it is disconnected. Turn on **Stream on launch** to start video
+once that monitor is ready. You can also leave reconnection off and stream only
+when the display is already connected. Pressing **Connect monitor** manually
+still connects and starts streaming.
 
 These settings provide additional automation:
 
 1. **Run when Windows starts:** launch Second Monitor when you log in.
-2. **Start streaming when opened:** start streaming on launch when the selected
-   monitor is already connected.
+2. **Stream on launch** starts video when the selected display is ready.
 3. **Start hidden in the tray:** keep the window hidden and show an icon near
    the clock. Double-click the icon to show the window, or right-click for Exit.
 4. **Open tablet app automatically:** open the tablet app when the tablet is
@@ -265,12 +262,31 @@ final resolution on the tablet before relying on it.
 | High quality | Tablet native landscape size | 60 | 25 Mbps |
 | Custom | Current settings | User selection | User selection |
 
-The app selects the nearest supported secondary display mode. It keeps the current
-resolution on the primary display or when High quality cannot identify exactly one
-authorized tablet. Review the chosen mode before clicking **Apply** or **Start**.
+The app adjusts preset targets for the selected tablet's aspect ratio and picks
+a supported secondary display mode. It keeps the current resolution on the
+primary display or when High quality cannot identify an authorized tablet. Review the chosen mode before clicking **Apply** or **Start**.
 High quality turns adaptive bitrate off. The other presets keep your preference.
 Editing video settings switches to Custom. Choosing Custom alone leaves the current
 values in place. Existing settings load as Custom until you pick a preset.
+
+### Tablet and tools
+
+- **Choose tablet** remembers an authorized ADB serial. Automatic selection requires
+  a single authorized device. Use **Save device profile** to keep video, input
+  and touch offsets for that device. **Start when saved tablet connects** checks
+  the saved secondary display identity before applying the profile.
+- **Streaming benchmark** measures 120 synthetic frames per encoder, including
+  startup time. Review the suggested encoder, display mode and FPS before applying.
+  The benchmark excludes USB and tablet latency. For live results, enable
+  **Live performance dashboard** before starting. CPU and working memory include
+  the Windows app and FFmpeg. The development APK reports decoder limits,
+  rendered FPS and skipped frames to Windows. These reports are optional.
+- **Calibrate touch** adjusts horizontal and vertical offsets in Windows display
+  pixels. With a stream running, open **Test Windows touch** to check alignment.
+  The development APK fits video to the screen by default and forwards pen
+  pressure and hover on compatible hardware. Existing scaling preferences remain.
+- **Restore defaults** resets app preferences after confirmation. It keeps device
+  profiles, monitor layouts and the Windows startup registration.
 
 ### Other controls
 
@@ -281,18 +297,19 @@ values in place. Existing settings load as Custom until you pick a preset.
 | Start / Stop | Start begins streaming from a connected monitor. Stop ends streaming while keeping the monitor active in Windows. |
 | Monitor resolution | Changes the virtual monitor's resolution (Apply, or automatically on Start). It lists only modes the virtual display driver offers, up to 60 Hz. Never changes your main screen. |
 | Video encoder | **CPU (libx264)** works everywhere and had the lowest delay. **AMD / Intel / NVIDIA** use the graphics card, which takes load off the CPU but may add delay. |
-| Screen capture | **GPU capture** is recommended for the tested setup and lets ffmpeg capture the screen with the graphics card. **Standard** takes screenshots in the program and is the compatibility fallback. |
+| Capture method | **GPU capture** is recommended for the tested setup and lets ffmpeg capture the screen with the graphics card. **Standard** takes screenshots in the program and is the compatibility fallback. |
 | Frames per second | 60 is smoothest. 30 uses about half the work. |
 | Bitrate | Video quality budget. 8000 kbit/s is plenty for 1280x800. |
 | CPU encoder threads | Limits how many CPU threads libx264 may use, so a game keeps the rest. 0 = no limit. |
 | GPU capture screen number | Which screen FFmpeg captures. Use -1 to match the Windows display name and position on the default GPU. |
 | Lower priority | Windows gives a game the CPU first. The tablet video may stutter a little instead. |
-| Show FPS number | Shows frames per second in the window. Off is smoothest. |
+| Live performance dashboard | Shows frame rate, throughput, USB write time, CPU, memory and available tablet feedback. |
+| Adjust bitrate for slow USB | Reduces bitrate after sustained congestion. Each change requires a brief reconnect. |
 | Open tablet app automatically | When the tablet is plugged in, opens the app on it using adb. If you rename the Android package, change `TabletAppComponent` in `StreamEngine.cs`. |
 | Close tablet app when stopped | Closes the tablet app when you stop streaming, disconnect the monitor, or exit the program. |
-| Real touchscreen input | Sends genuine touch input to Windows (swipe to scroll, pinch to zoom). Unticked, one finger acts as the mouse. If Windows refuses touch input, the program falls back to mouse mode by itself. |
+| Use Windows touch gestures | Sends genuine touch input to Windows (swipe to scroll, pinch to zoom). Unticked, one finger acts as the mouse. If Windows refuses touch input, the program falls back to mouse mode by itself. |
 | Run when Windows starts | Adds the program to your Windows startup list (your user account only). |
-| Start streaming when opened | Starts streaming on launch when the selected monitor is already connected. A disconnected saved secondary monitor reconnects and starts streaming automatically regardless of this setting. |
+| Stream on launch | Starts streaming once the selected display is ready. |
 | Start hidden in the tray | Opens without a window, as an icon in the system tray. |
 | Keep running in tray when closed | The X button hides the window instead of exiting. Use Exit in the tray menu to really quit. |
 

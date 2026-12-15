@@ -12,13 +12,37 @@ sealed class TabletInfo
     public string Profile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "SecondMonitor", "devices", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Serial))) + ".txt");
 
-    public static TabletInfo Read(Func<string,CommandResult> adb)
+    public static bool ValidSerial(string value) =>
+        value != null && Regex.IsMatch(value, @"\A[a-zA-Z0-9._:-]{1,128}\z");
+
+    public static string[] Devices(string output) => Regex.Matches(output,
+        @"(?m)^([a-zA-Z0-9._:-]{1,128})[ \t]+device[ \t]*\r?$")
+        .Select(m => m.Groups[1].Value).Distinct().ToArray();
+
+    public static string Select(string[] devices, string preferred) =>
+        string.IsNullOrEmpty(preferred) ? (devices.Length == 1 ? devices[0] : null)
+        : devices.Contains(preferred) ? preferred : null;
+
+    public static string Warning(string version)
+    {
+        if (!System.Version.TryParse(version, out var v)) return "Check APK installation";
+        if (v < new Version(1,1)) return "Update tablet APK";
+        if (v.Major > 1 || v.Minor > 2) return "Newer APK • check PC updates";
+        return v.Minor < 2 ? "Update APK for pen support" : "";
+    }
+
+    public static TabletInfo Read(Func<string,CommandResult> adb, string preferred = "")
     {
         var devices = adb("devices");
-        var matches = Regex.Matches(devices.Output, @"(?m)^([a-zA-Z0-9._:-]+)\s+device\s*$");
-        if (!devices.Success || matches.Count != 1)
-            throw new InvalidOperationException("Connect exactly one authorized tablet and tap Allow for USB debugging.");
-        string serial = matches[0].Groups[1].Value;
+        string serial = Select(Devices(devices.Output),preferred);
+        if (!devices.Success || serial == null)
+            throw new InvalidOperationException("Connect and authorize the selected tablet or choose one in Tablet and tools.");
+        return Inspect(adb,serial);
+    }
+
+    public static TabletInfo Inspect(Func<string,CommandResult> adb, string serial)
+    {
+        if (!ValidSerial(serial)) throw new InvalidOperationException("Invalid tablet ID.");
         string Query(string command)
         {
             var result = adb("-s " + serial + " shell " + command);

@@ -16,17 +16,12 @@ static class Program
     // MVID changes with the compiled code, even when two EXEs share a release version.
     internal static readonly string BuildId = typeof(Program).Module.ModuleVersionId.ToString("N");
 
-    // Tells Windows "don't lie to me about pixel sizes on high-DPI screens".
-    // Without this, our screen positions and mouse positions can be wrong/scaled.
-    [DllImport("user32.dll")]
-    static extern bool SetProcessDPIAware();
-
     // [STAThread] is needed by Windows Forms windows. Just leave it here.
     [STAThread]
     static void Main()
     {
         // Must be done before any window is created
-        SetProcessDPIAware();
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);

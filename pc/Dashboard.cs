@@ -23,7 +23,7 @@ partial class MainForm
         SuspendLayout();
         Font = new Font("Segoe UI", 10);
         DoubleBuffered = true;
-        AutoScroll = true;
+        AutoScroll = false;
         ClientSize = new Size(592,590);
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
@@ -71,37 +71,24 @@ partial class MainForm
         header.Controls.Add(tools);
         tools.Click += ShowTools;
         tools.ContextMenuStrip = new ContextMenuStrip { ShowImageMargin = false, Font = Font };
-        string[] actions = { "Identify tablet", "Test Windows touch", "Match tablet resolution", "Save device profile",
-            "Load device profile", "Install bundled APK…", "Test encoders and recommend", "Export diagnostics…" };
-        foreach (string action in actions)
-        {
-            var item = tools.ContextMenuStrip.Items.Add(action,null,async (_,_) => await ToolAction(action));
-            item.Padding = new Padding(10,6,10,6);
-        }
+        BuildMenu();
+        map.Selected += i => { if (monitorBox.Enabled && i < monitorBox.Items.Count) monitorBox.SelectedIndex = i; };
         monitorBox.SelectedIndexChanged += (_,_) => UpdateMap();
         advanced.Margin = new Padding(0,10,0,0);
         displayOnly.CheckedChanged += (_,_) => touchCheck.Enabled = displayOnly.Enabled && !displayOnly.Checked;
-        optionHelp.SetToolTip(rightClick, "In mouse mode, hold still for 600 ms and release for a right click.");
-        optionHelp.SetToolTip(fallback, "After repeated startup failures try Standard capture, then CPU encoding, for this session.");
-        optionHelp.SetToolTip(adaptive, "Restart the stream at a lower bitrate after sustained USB backpressure. Restore gradually after recovery.");
-        optionHelp.SetToolTip(fpsBox, "Higher frame rates require a faster encoder, tablet and display.");
-        optionHelp.SetToolTip(bitrateBox, "More kbit/s preserves detail but requires more USB bandwidth.");
-        optionHelp.SetToolTip(gpuOutputBox, "Use -1 to match the selected Windows display automatically.");
-        optionHelp.SetToolTip(encoderBox, "Test hardware support from Tablet and tools before choosing a GPU encoder.");
-        optionHelp.SetToolTip(captureBox, "Standard works across adapters. GPU uses DirectX desktop duplication.");
         var expandRow = Row(36);
         var expand = new DashboardButton(ButtonKind.Disclosure) { Text = "Advanced settings" };
         expand.SetBounds(0,0,200,36);
         expandRow.Controls.Add(expand);
         expand.Click += (_,_) => {
             expand.Expanded = !expand.Expanded;
-            advanced.Visible = expand.Expanded;
+            AnimateSection(advanced,expand.Expanded);
             expand.Invalidate();
         };
         dashboard.Controls.Add(advanced);
         advanced.Visible = false;
         dashboard.Controls.Add(actionsRow);
-        statsLabel.Size = new Size(544,24);
+        statsLabel.Size = new Size(544,52);
         statsLabel.Margin = new Padding(0,10,0,0);
         statsLabel.Visible = false;
         statsLabel.TextChanged += (_,_) => statsLabel.Visible = statsLabel.Text.Length != 0;
@@ -116,7 +103,7 @@ partial class MainForm
             e.Graphics.DrawLine(pen,0,0,footer.Width,0);
         };
         logToggle.SetBounds(0,8,146,36);
-        logToggle.Click += (_,_) => ShowLog(!logBox.Visible);
+        logToggle.Click += (_,_) => ShowLog(!logToggle.Expanded);
         footer.Controls.Add(logToggle);
         dark = AddCheck(footer, "Dark theme",384,13);
         dark.Width = 160;
@@ -124,7 +111,12 @@ partial class MainForm
         dark.CheckedChanged += (_,_) => ChangeTheme();
         logBox.Margin = new Padding(0,8,0,0);
         dashboard.Controls.Add(logBox);
-        ShowLog(false);
+        logBox.Visible = false;
+        AddHelp();
+        foreach (var c in new Control[]{tools,refreshButton,applyResButton,checkSetupButton,dark})
+            c.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        foreach (var c in new Control[]{monitorBox,resolutionBox,quality,encoderBox,captureBox,statusLabel,tabletLabel,monitorToggleButton})
+            c.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(dashboard);
         // Scale the complete control tree together, once the design-time bounds exist.
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -132,26 +124,15 @@ partial class MainForm
         ResumeLayout(true);
         var workArea = Screen.FromControl(this).WorkingArea;
         Size = new Size(Math.Min(Width, workArea.Width), Math.Min(Height, workArea.Height));
-        // Center within the full window. AutoScroll subtracts the scrollbar from
-        // ClientSize when a section opens, even though the window did not resize.
-        void PositionDashboard()
-        {
-            if (WindowState == FormWindowState.Minimized) return;
-            int bar = SystemInformation.VerticalScrollBarWidth;
-            int space = ClientSize.Width + (VScroll ? bar : 0) - dashboard.Width;
-            dashboard.Left = AutoScrollPosition.X + Math.Max(0, Math.Min(space / 2, space - bar));
-        }
-        PositionDashboard();
-        SizeChanged += (_,_) => PositionDashboard();
+        InitializeViewport();
         InitializeMotion();
     }
 
     void ShowLog(bool show)
     {
-        logBox.Visible = show;
+        AnimateSection(logBox,show);
         logToggle.Expanded = show;
         logToggle.Invalidate();
-        if (show) Reveal(logBox);
     }
 
     void UpdateMap() => map.SetDisplays(screens, monitorBox.SelectedIndex, style);
@@ -183,10 +164,14 @@ partial class MainForm
             }
         }
         Apply(dashboard);
+        rail.Invalidate();
         UpdateMap();
         tabletLabel.ForeColor = statsLabel.ForeColor = style.Muted;
         if (darkness == 0 || darkness == 1)
+        {
             tools.ContextMenuStrip.Renderer = new DashboardMenu(style);
+            ApplyTitleBar();
+        }
         Invalidate(true);
     }
 
@@ -194,36 +179,6 @@ partial class MainForm
     {
         tools.ContextMenuStrip.Show(tools, new Point(tools.Width,tools.Height+4), ToolStripDropDownDirection.BelowLeft);
     }
-    bool polling, requireDetach;
-    long nextPoll;
-    async void PollKnownTablet(object sender,EventArgs args)
-    {
-        if (!knownTablet.Checked || polling || isRunningNow || !startButton.Enabled ||
-            Environment.TickCount64 < nextPoll || appClosing.IsCancellationRequested) return;
-        nextPoll = Environment.TickCount64 + 4000;
-        polling = true;
-        try
-        {
-            var result = await Task.Run(() => CommandRunner.Run(ToolFinder.Find("adb"),"devices",3000,appClosing.Token));
-            if (IsDisposed || !result.Success || isRunningNow || !knownTablet.Checked || !startButton.Enabled) return;
-            string[] devices = result.Output.Split('\n').Select(line => line.Trim())
-                .Where(line => line.EndsWith("\tdevice",StringComparison.Ordinal)).ToArray();
-            if (devices.Length == 0) { requireDetach = false; return; }
-            if (requireDetach || devices.Length != 1) return;
-            var tablet = new TabletInfo { Serial = devices[0].Split('\t')[0] };
-            if (!File.Exists(tablet.Profile)) return;
-            // Never automatically start on a substituted or primary monitor.
-            var profile = AppSettings.Load(tablet.Profile);
-            int index = monitorBox.SelectedIndex;
-            if (index < 0 || screens[index].Primary || string.IsNullOrEmpty(profile.MonitorIdentity) ||
-                screens[index].Identity != profile.MonitorIdentity) return;
-            ApplyProfile(profile);
-            TryStart(false);
-        }
-        catch (Exception ex) { if (!IsDisposed) AppendLog("Tablet check failed: "+ex.Message); }
-        finally { polling = false; }
-    }
-
     void ApplyProfile(AppSettings profile)
     {
         // Profiles don't change PC startup options or switch the active monitor.
@@ -233,6 +188,8 @@ partial class MainForm
         bitrateBox.Value = profile.BitrateKbps;
         threadsBox.Value = profile.EncoderThreads;
         gpuOutputBox.Value = profile.GpuOutputIndex;
+        settings.OffsetX = profile.OffsetX;
+        settings.OffsetY = profile.OffsetY;
         adaptive.Checked = profile.AdaptiveRate;
         fallback.Checked = profile.AutoFallback;
         displayOnly.Checked = profile.DisplayOnly;
@@ -246,7 +203,7 @@ partial class MainForm
     bool working;
     async Task ToolAction(string action)
     {
-        if (working || ShutdownGuard.IsShuttingDown) return;
+        if (working || checkingSetup || changingMonitor || stopping || ShutdownGuard.IsShuttingDown) return;
         working = true;
         UpdateMonitorControls();
         try
@@ -274,36 +231,43 @@ partial class MainForm
                 return;
             }
             if (isRunningNow || checkingSetup || changingMonitor) { MessageBox.Show(this,"Stop streaming and finish setup checks first."); return; }
-            if (action.StartsWith("Test"))
+            if (action == "Save settings") { ReadControlsIntoSettings(); SaveSettings(true); return; }
+            if (action.StartsWith("Restore"))
             {
-                string encoder = await Task.Run(() => SetupDiagnostics.Recommend(appClosing.Token));
-                if (IsDisposed || isRunningNow) return;
-                if (encoder == null) { MessageBox.Show(this,"No encoder passed. Check the FFmpeg installation."); return; }
-                if (MessageBox.Show(this,"A sample frame encoded successfully. Use "+encoder+"?", "Encoder recommendation",
-                    MessageBoxButtons.YesNo) == DialogResult.Yes) encoderBox.SelectedIndex = Array.IndexOf(EncoderCodes,encoder);
+                if (MessageBox.Show(this,"Reset app settings? Saved profiles and the Windows startup registration will be kept.",
+                    "Restore defaults",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                settings = new AppSettings();
+                tablet = null;
+                nextInfo = 0;
+                loading = true;
+                try { LoadControlsFromSettings(); }
+                finally { loading = false; }
+                SaveSettings(true);
                 return;
             }
+            if (action.StartsWith("Calibrate")) { Calibrate(); return; }
+            if (action.StartsWith("Streaming")) { await Benchmark(); return; }
             CommandResult Adb(string args) => CommandRunner.Run(ToolFinder.Find("adb"),args,10000,appClosing.Token);
-            TabletInfo t = await Task.Run(() => TabletInfo.Read(Adb));
+            TabletInfo t = await Task.Run(() => TabletInfo.Read(Adb,settings.TabletSerial));
             if (IsDisposed || isRunningNow || changingMonitor) return;
-            tabletLabel.Text = t.Model+"  •  Android "+t.Android+"  •  "+t.Width+" × "+t.Height+"  •  APK "+(t.Version == "" ? "unknown" : t.Version);
+            ShowTablet(t);
             if (action.StartsWith("Match"))
             {
                 ModeInfo best = t.BestMode(resolutionBox.Items.OfType<ModeInfo>(), (int)fpsBox.Value);
-                if (best == null || !resolutionBox.Enabled) throw new InvalidOperationException("Select a connected secondary display with available modes.");
+                if (best == null || monitorBox.SelectedIndex < 0 || screens[monitorBox.SelectedIndex].Primary || !screens[monitorBox.SelectedIndex].Attached) throw new InvalidOperationException("Select a connected secondary display with available modes.");
                 resolutionBox.SelectedItem = best;
             }
             if (action.StartsWith("Save"))
             {
                 ReadControlsIntoSettings();
-                if (!settings.Save(t.Profile)) throw new IOException("Could not save the device profile.");
-                tabletLabel.Text += "  •  Saved";
+                SaveSettings(true,profile:t.Profile);
             }
             if (action.StartsWith("Load"))
             {
                 if (!File.Exists(t.Profile)) throw new InvalidOperationException("No saved profile for this tablet.");
                 AppSettings profile = AppSettings.Load(t.Profile);
                 ApplyProfile(profile);
+                Notify("Tablet profile loaded");
             }
             if (action.StartsWith("Install"))
             {

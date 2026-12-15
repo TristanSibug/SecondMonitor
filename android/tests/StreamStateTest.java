@@ -12,6 +12,16 @@ public class StreamStateTest {
         check(notice(true,3000,false)==RECONNECTING && notice(true,10000,false)==CLOSE);
         check(notice(true,100000,true)==RECONNECTING);
         dimensions(1920,1080);
+        check(java.util.Arrays.equals(scaledSize(1920,1200,1920,1080,1),new int[]{1920,1080}));
+        check(java.util.Arrays.equals(scaledSize(1200,1920,1920,1080,1),new int[]{1200,675}));
+        check(java.util.Arrays.equals(scaledSize(800,600,1920,1080,0),new int[]{800,600}));
+        check(coordinate(799,800,0)==1 && coordinate(0,800,-10)==0 && coordinate(0,1,0)==0);
+        InputQueue reports = new InputQueue();
+        reports.offer("T D 1 0 0");
+        reports.telemetry("ignored");
+        check(reports.take().startsWith("T D"));
+        reports.telemetry("CAP 1");
+        check(reports.take().equals("CAP 1"));
         try { dimensions(Integer.MAX_VALUE,720); throw new AssertionError(); } catch (IOException expected) {}
         for (int n : new int[]{-2,0,MAX_FRAME+1}) {
             try { frameSize(n); throw new AssertionError(); } catch (IOException expected) {}
