@@ -10,6 +10,10 @@ partial class MainForm
 {
     MainForm(DesktopMonitor[] displays)
     {
+        // Creating the window registers for display power notifications. Those
+        // callbacks need a real engine even though this test never starts a run.
+        engine = new StreamEngine(_ => throw new InvalidOperationException("Unexpected stream in UI test"));
+        settings = new AppSettings();
         BuildDashboard();
         screens = displays;
         monitorBox.Items.AddRange(new[] { "Main", "Tablet" });
@@ -37,6 +41,10 @@ partial class MainForm
     [STAThread]
     static void Main()
     {
+        // Surface exceptions to CI instead of waiting for a modal WinForms dialog.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        AppDomain.CurrentDomain.UnhandledException += (_,args) =>
+            Console.Error.WriteLine("::error::" + args.ExceptionObject.ToString().Replace("\r","").Replace("\n","%0A"));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using var form = new MainForm(new[] {
