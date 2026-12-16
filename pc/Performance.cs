@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Threading;
 
-readonly record struct DecoderReport(int Width, int Height, int Limit, int Rendered, int Dropped)
+readonly record struct DecoderReport(int Width, int Height, int Limit, int Rendered, int Dropped, int? Presented = null)
 {
     public static bool Parse(string line, out DecoderReport report)
     {
@@ -17,10 +17,22 @@ readonly record struct DecoderReport(int Width, int Height, int Limit, int Rende
         return true;
     }
 
+    // Older APKs report rounded FPS and drops for approximately three seconds.
+    public double? SkipFraction
+    {
+        get
+        {
+            int total = (Presented ?? Rendered*3) + Dropped;
+            return total > 0 ? (double)Dropped/total : null;
+        }
+    }
+
+    public bool FallingBehind(int target) => SkipFraction >= .05 || Rendered < target*.90;
+
     public int Recommended(int target)
     {
         int fps = Limit > 0 ? Math.Min(target,Limit) : target;
-        if (Rendered > 0 && (Dropped >= 3 || Rendered < fps*0.9))
+        if (Rendered > 0 && FallingBehind(fps))
             fps = Math.Min(fps,(int)(Rendered*0.95));
         return Math.Clamp(fps,10,120);
     }

@@ -44,17 +44,11 @@ partial class MainForm
         if (lastDecoder == (serial,report)) return;
         bool first = lastDecoder?.serial != serial;
         lastDecoder = (serial,report);
-        int fps = report.Recommended((int)fpsBox.Value);
-        if (first || fps < fpsBox.Value)
-        {
-            string detail = $"Tablet decoder • {report.Width} × {report.Height} • {report.Rendered} FPS rendered • {report.Dropped} skipped • try {fps} FPS";
-            if (first) AppendLog(detail);
-            if (tablet?.Serial == serial)
-            {
-                optionHelp.SetToolTip(tabletLabel,tabletLabel.Text+"\n"+detail);
-                if (first && fps < fpsBox.Value) Notify($"Tablet recommendation • {fps} FPS");
-            }
-        }
+        // Let the dashboard decide when a pattern warrants advice.
+        string detail = $"Tablet decoder • {report.Width} × {report.Height} • {report.Rendered} FPS rendered • {report.Dropped} skipped";
+        if (first) AppendLog(detail);
+        if (tablet?.Serial == serial)
+            optionHelp.SetToolTip(tabletLabel,tabletLabel.Text+"\n"+detail);
     }
 
     async Task Benchmark()

@@ -4,8 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
-// One buffered surface, repainted once per sample. Keep geometry fixed when
-// readings disappear so a delayed tablet report cannot move the dashboard.
+// Only persistent problems need an extra row for advice.
 sealed class PerformancePanel : Control
 {
     readonly StreamHealth health = new();
@@ -14,19 +13,16 @@ sealed class PerformancePanel : Control
     public string Summary { get; private set; } = "";
     bool HasData => health.Count != 0;
 
-    static readonly string[] Labels = {
-        "Bitrate", "USB write", "CPU", "Memory",
-        "Capture", "Encode + I/O", "PC misses", "Tablet skips"
-    };
+    const int CompactHeight = 194;
+    bool HasTablet => !Stalled && health.Latest.Decoder.HasValue;
+    int Columns => HasTablet ? 4 : 3;
+    public string Details { get; private set; } = "";
+    static readonly string[] Labels = { "Bitrate", "CPU", "Memory", "Skipped frames" };
     static readonly string[] Help = {
-        "Actual video throughput over the last sample.",
-        "Average time per frame writing to the local USB tunnel. This excludes tablet decoding.",
+        "Video throughput over the last sample.",
         "Second Monitor and FFmpeg CPU use across all logical processors.",
         "Combined working memory of Second Monitor and FFmpeg.",
-        "Average time spent copying the desktop and drawing the cursor. Unavailable with GPU capture.",
-        "From captured pixels to an encoded packet. Includes FFmpeg input, buffering, encoding and output. Unavailable with GPU capture.",
-        "Capture opportunities missed during the latest PC sample, roughly one second. Standard capture only.",
-        "Frames skipped in the latest tablet report, usually three seconds. Requires decoder feedback."
+        "Share of decoded frames skipped by the tablet in its last report. ≈ means an estimate from three seconds of FPS data."
     };
     string[] values = Array.Empty<string>();
 
@@ -37,14 +33,14 @@ sealed class PerformancePanel : Control
         AccessibleRole = AccessibleRole.Grouping;
         AccessibleName = "Live performance dashboard";
         Visible = false;
-        Size = new Size(544,284);
+        Size = new Size(544,CompactHeight);
         Margin = new Padding(0,14,0,0);
     }
 
     public void Reset()
     {
         health.Clear();
-        Summary = AccessibleDescription = "";
+        Summary = Details = AccessibleDescription = "";
         Visible = false;
     }
 
@@ -68,16 +64,18 @@ sealed class PerformancePanel : Control
     void RefreshReadings()
     {
         var s = health.Latest;
-        static string Ms(double? value) => value.HasValue ? $"{value:F1} ms" : "—";
-        values = new[] {
-            $"{s.Mbps:F1} Mbps", Ms(s.Pc.WriteMs/Math.Max(1,s.Pc.Frames)), $"{s.Pc.Cpu:P0}", $"{s.Pc.MemoryMb} MB",
-            Ms(s.CaptureMs), Ms(s.EncoderMs), s.Pc.Gpu ? "—" : s.Pc.Missed.ToString(),
-            s.Decoder?.Dropped.ToString() ?? "—"
-        };
+        string skipped = "—";
+        if (s.Decoder is { } report && report.SkipFraction is double fraction)
+            skipped = (report.Presented.HasValue ? "" : "≈") + $"{fraction*100:F1}%";
+        values = new[] { $"{s.Mbps:F1} Mbps", $"{s.Pc.Cpu:P0}", $"{s.Pc.MemoryMb} MB", skipped };
         if (Stalled) Array.Fill(values,"—");
-        Summary = $"{health.Title} • {Source} • Target {s.Pc.Fps} FPS • PC {PcFps} FPS • Tablet {TabletFps} FPS\n"+
-            string.Join(" • ",Labels.Zip(values,(label,value) => label+" "+value))+"\n"+health.Advice;
+        string tablet = HasTablet ? $" • Tablet {TabletFps} FPS" : "";
+        Summary = $"{health.Title} • {Source} • Target {s.Pc.Fps} FPS • PC {PcFps} FPS{tablet}\n"+
+            string.Join(" • ",Labels.Take(Columns).Zip(values,(label,value) => label+" "+value));
+        if (health.Advice.Length > 0) Summary += "\n"+health.Advice;
         AccessibleDescription = Summary;
+        Details = Stalled ? Summary : Summary+"\n\n"+s.Diagnostics();
+        Height = D(CompactHeight+(health.Advice.Length == 0 ? 0 : 38));
         Invalidate();
     }
 
@@ -86,9 +84,9 @@ sealed class PerformancePanel : Control
     {
         base.OnMouseMove(e);
         if (!HasData) return;
-        int col = Math.Clamp((e.X-D(18))*4/Math.Max(1,Width-D(36)),0,3);
-        string text = e.Y >= D(133) && e.Y < D(241)
-            ? Help[col+(e.Y >= D(187) ? 4 : 0)]
+        int col = Math.Clamp((e.X-D(18))*Columns/Math.Max(1,Width-D(36)),0,Columns-1);
+        string text = e.Y >= D(133) && e.Y < D(CompactHeight)
+            ? Help[col]
             : e.Y >= D(48) && e.Y < D(133)
             ? "Last 30 samples. Blue shows frames sent by the PC. Teal shows the latest tablet FPS. Gaps mean no recent tablet report."
             : health.Advice;
@@ -129,6 +127,8 @@ sealed class PerformancePanel : Control
         Color status = health.State switch {
             HealthState.Measuring => Style.Muted,
             HealthState.Stable => Style.Live,
+            HealthState.Minor => DashboardStyle.Blend(Style.Darkness,0xB38400,0xF3D16B),
+            HealthState.Usb or HealthState.Stalled => DashboardStyle.Blend(Style.Darkness,0xBE3543,0xFF828D),
             _ => DashboardStyle.Blend(Style.Darkness,0xA04C08,0xFFBD74)
         };
         Dot(status,pad+D(5),25,5);
@@ -136,7 +136,7 @@ sealed class PerformancePanel : Control
         Label(Source,caption,Style.Muted,pad+inner/2,12,inner/2,26,true);
 
         int col = inner/4;
-        for (int i=0;i<2;i++)
+        for (int i=0;i<(HasTablet ? 2 : 1);i++)
         {
             int x = pad+col*i;
             Dot(i == 0 ? Style.Accent : teal,x+D(4),65,4);
@@ -144,20 +144,25 @@ sealed class PerformancePanel : Control
             Label(i == 0 ? PcFps : TabletFps,large,Style.Ink,x,76,col-D(6),36);
         }
 
-        int left = pad+2*col;
-        Label($"Target {health.Latest.Pc.Fps} FPS",caption,Style.Muted,left,48,inner-2*col,20,true);
-        Plot(g,new Rectangle(left,D(74),inner-2*col,D(34)),teal);
+        int left = pad+(HasTablet ? 2 : 1)*col;
+        int plotWidth = Width-pad-left;
+        Label($"Target {health.Latest.Pc.Fps} FPS",caption,Style.Muted,left,48,plotWidth,20,true);
+        Plot(g,new Rectangle(left,D(74),plotWidth,D(34)),teal);
         using var line = new Pen(Style.Line,Math.Max(1,D(1)));
         g.DrawLine(line,pad,D(125),Width-pad,D(125));
-        for (int i=0;i<Labels.Length;i++)
+        col = inner/Columns;
+        for (int i=0;i<Columns;i++)
         {
-            int x = pad+col*(i%4);
-            int top = 136+(i/4)*54;
+            int x = pad+col*i;
+            const int top = 136;
             Label(Labels[i],caption,Style.Muted,x,top,col-D(4),20);
             Label(values[i],value,Style.Ink,x,top+19,col-D(4),26);
         }
-        g.DrawLine(line,pad,D(242),Width-pad,D(242));
-        Label(health.Advice,caption,Style.Ink,pad,247,inner,30);
+        if (health.Advice.Length > 0)
+        {
+            g.DrawLine(line,pad,D(191),Width-pad,D(191));
+            Label(health.Advice,caption,Style.Ink,pad,196,inner,30);
+        }
     }
 
     void Plot(Graphics g, Rectangle area, Color teal)
@@ -191,6 +196,6 @@ sealed class PerformancePanel : Control
             }
         }
         Series(false);
-        Series(true);
+        if (HasTablet) Series(true);
     }
 }

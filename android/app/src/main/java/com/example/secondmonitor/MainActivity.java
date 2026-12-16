@@ -291,7 +291,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
         void drain(MediaCodec decoder, int width, int height) {
             int limit = decoderLimit(decoder,width,height);
-            int count = 0, previousDrops = 0;
+            int count = 0, presented = 0, previousDrops = 0;
             long since = 0;
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             try {
@@ -312,12 +312,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                         queue.telemetry("FRAME "+marker.id+"\n");
                     lastFrame = now();
                     frames.incrementAndGet();
+                    presented++;
                     if (since == 0) since = lastFrame;
                     else count++;
                     if (lastFrame-since >= 3000) {
                         int fps = Math.round(count*1000f/(lastFrame-since));
                         int total = dropped.get();
-                        queue.telemetry("CAP 1 "+width+" "+height+" "+limit+" "+fps+" "+(total-previousDrops)+"\n");
+                        queue.decoderReport(width,height,limit,fps,total-previousDrops,presented);
+                        presented = 0;
                         previousDrops = total;
                         count = 0;
                         since = lastFrame;

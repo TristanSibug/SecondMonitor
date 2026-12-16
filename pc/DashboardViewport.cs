@@ -187,7 +187,7 @@ partial class MainForm
         Help(threadsBox,"Try 2 for gaming. Automatic may improve encoding at the expense of game performance.");
         Help(gpuOutputBox,"Keep −1 for automatic selection. Override only if GPU capture shows the wrong screen.");
         Help(priorityCheck,"Leave on for gaming. Turn off if encoding falls behind under load.");
-        Help(showFpsCheck,"Show PC and tablet FPS, capture and encoder timings, USB load and troubleshooting tips below the streaming controls.");
+        Help(showFpsCheck,"Show FPS, bitrate, CPU, memory and skipped frames. Open Tests and diagnostics for stream timings.");
         Help(fallback,"Enable for unattended use. Repeated failures may switch capture or encoding to CPU for this run.");
         Help(adaptive,"For unstable USB. Sustained congestion lowers quality. Restarting the encoder can briefly pause video.");
         Help(displayOnly,"Enable for viewing only. Blocks all tablet input, including keyboard and pen.");

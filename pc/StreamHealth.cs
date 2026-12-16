@@ -30,11 +30,26 @@ sealed record HealthSample(StreamSample Pc, double? CaptureMs, double? EncoderMs
     public double Fps => Pc.Frames / Pc.Seconds;
     public double Mbps => Pc.Bytes * 8 / Pc.Seconds / 1e6;
     public double WriteFraction => Pc.WriteMs / (1000 * Pc.Seconds);
+    public string Diagnostics()
+    {
+        static string Ms(double? ms) => ms switch {
+            null => "unavailable", < .1 => "<0.1 ms", _ => $"{ms:F1} ms"
+        };
+        string write = $"USB write   {Ms(Pc.WriteMs/Math.Max(1,Pc.Frames))} per frame to the local ADB tunnel";
+        string stages = Pc.Gpu
+            ? "GPU capture runs inside FFmpeg. Separate capture, encoding and PC miss counts are unavailable."
+            : $"Capture   {Ms(CaptureMs)}\nEncode + I/O   {Ms(EncoderMs)}\nPC misses   {Pc.Missed} in {Pc.Seconds:F1} s";
+        string tablet = Decoder is not { } d ? "No recent tablet report." :
+            d.Presented is int shown ? $"Tablet   {shown} frames sent for display, {d.Dropped} skipped" :
+            $"Tablet   {d.Dropped} skipped. Percentage estimated from a three-second report.";
+        return $"{write}\nThis excludes cable transit, decoding and display time.\n\n{stages}\n\n{tablet}";
+    }
+
     // Android reports about every three seconds. Allow one missed report.
     public DecoderReport? Decoder => Tablet != null && At - Tablet.At is >= 0 and <= 7000 ? Tablet.Report : null;
 }
 
-enum HealthState { Measuring, Stable, Usb, Tablet, Capture, Encoder, LowFps, Stalled }
+enum HealthState { Measuring, Stable, Minor, Usb, Tablet, Capture, Encoder, LowFps, Stalled }
 
 sealed class StreamHealth
 {
@@ -91,34 +106,49 @@ sealed class StreamHealth
         if (slow >= 2) return HealthState.LowFps;
         // A slow source also limits the tablet. Only flag a decoder limit
         // when the PC is keeping up and fresh tablet feedback supports it.
-        if (Latest.Decoder is { } d &&
-            (d.Dropped >= 3 || d.Rendered < Latest.Pc.Fps*.9 || (d.Limit > 0 && d.Limit < Latest.Pc.Fps)))
-            return HealthState.Tablet;
-        return HealthState.Stable;
+        if (Latest.Decoder is not { } decoder) return HealthState.Stable;
+        if (decoder.FallingBehind(Latest.Pc.Fps))
+        {
+            // Several PC samples can share a single tablet report. Require two
+            // consecutive reports, with no gap from a missed reporting interval.
+            for (int i=1; i<Count; i++)
+            {
+                var previous = Recent(i);
+                if (previous.Decoder is not { } prior) break;
+                long gap = Latest.Tablet.At - previous.Tablet.At;
+                if (gap == 0) continue;
+                if (gap is > 0 and <= 5000 && prior.FallingBehind(previous.Pc.Fps) &&
+                    prior.Width == decoder.Width && prior.Height == decoder.Height &&
+                    previous.Fps >= previous.Pc.Fps*.92 && previous.WriteFraction < .25)
+                    return HealthState.Tablet;
+                break;
+            }
+            return HealthState.Minor;
+        }
+        return decoder.SkipFraction >= .01 ? HealthState.Minor : HealthState.Stable;
     }
 
     public string Title => State switch {
         HealthState.Measuring => "Measuring",
         HealthState.Stable => Latest.Decoder == null ? "PC steady" : "Smooth",
-        HealthState.Usb => "USB congestion",
-        HealthState.Tablet => "Tablet limit",
+        HealthState.Minor => "Minor frame drops",
+        HealthState.Usb or HealthState.Stalled => "Connection unstable",
+        HealthState.Tablet => "Tablet struggling",
         HealthState.Capture => "Slow capture",
         HealthState.Encoder => "Slow encoding path",
         HealthState.LowFps => "Below target",
-        _ => "Waiting for frames"
+        _ => "Measuring"
     };
 
     public string Advice => State switch {
-        HealthState.Measuring => "Collecting the first few seconds of video…",
         HealthState.Usb => "USB writes are taking longer. Try a lower bitrate or another cable.",
         HealthState.Tablet when Latest.Decoder.Value.Recommended(Latest.Pc.Fps) < Latest.Pc.Fps
-            => $"The tablet is falling behind. Try {Latest.Decoder.Value.Recommended(Latest.Pc.Fps)} FPS or a smaller resolution.",
+            => $"Try {Latest.Decoder.Value.Recommended(Latest.Pc.Fps)} FPS or a smaller resolution.",
         HealthState.Tablet => "The tablet is skipping frames. Try a smaller resolution.",
         HealthState.Capture => "Screen capture is slow. Try GPU capture or a smaller resolution.",
         HealthState.Encoder => "FFmpeg is falling behind. Run Streaming benchmark while stopped.",
         HealthState.LowFps => "Output is below target. Try a lower frame rate or resolution.",
         HealthState.Stalled => "No recent frames. Check the USB cable and Activity log.",
-        _ when Latest.Decoder == null => "No recent tablet report. Showing PC and USB measurements only.",
-        _ => "PC and tablet are keeping up with the selected frame rate."
+        _ => ""
     };
 }

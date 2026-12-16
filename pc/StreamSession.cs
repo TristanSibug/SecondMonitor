@@ -1109,10 +1109,20 @@ class StreamSession : IStreamSession
             }
 
             StreamReader reader = new StreamReader(stream);
+            int? pendingCount = null;
             while (true)
             {
                 string line = TouchMessage.ReadLine(reader);
                 if (line == null) return;
+                // The optional count applies only to the immediately following CAP line.
+                int? presented = pendingCount;
+                pendingCount = null;
+                if (line.StartsWith("SHOWN ",StringComparison.Ordinal))
+                {
+                    if (int.TryParse(line.AsSpan(6),out int count) && count is > 0 and <= 8192)
+                        pendingCount = count;
+                    continue;
+                }
                 if (line == "HELLO 1" && !live.Negotiated)
                 {
                     // Only upgraded tablets understand control words between pictures.
@@ -1144,6 +1154,7 @@ class StreamSession : IStreamSession
                 {
                     if (DecoderReport.Parse(line,out var report) && report.Width == live.Bounds.Width && report.Height == live.Bounds.Height)
                     {
+                        report = report with { Presented = presented };
                         live.Trial?.Decoder(report);
                         if (settings.ShowFps) live.Reading = new TabletReading(report,Environment.TickCount64);
                         ReportDecoder?.Invoke(report);

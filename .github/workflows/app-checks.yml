@@ -23,8 +23,12 @@ jobs:
           set "JAVA_HOME=%RUNNER_TEMP%\Editor runtime"
           mkdir "%JAVA_HOME%\bin"
           copy "%JAVA_HOME_21_X64%\bin\java.exe" "%JAVA_HOME%\bin\java.exe"
-          call build-apk.bat --no-pause
-          if errorlevel 1 exit /b 1
+          call build-apk.bat --no-pause > "%RUNNER_TEMP%\apk-build.log" 2>&1
+          set "result=%errorlevel%"
+          type "%RUNNER_TEMP%\apk-build.log"
+          if not "%result%"=="0" exit /b 1
+          rem A fresh runner has its own key, never the developer's private signing key.
+          findstr /C:"DOES NOT MATCH" "%RUNNER_TEMP%\apk-build.log" || exit /b 1
           if not exist "android\app\build\outputs\apk\debug\SecondMonitor-*-debug.apk" exit /b 1
 
   app:

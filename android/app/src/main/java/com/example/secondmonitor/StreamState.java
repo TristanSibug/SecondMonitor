@@ -91,6 +91,10 @@ final class StreamState {
             notifyAll();
             return true;
         }
+        void decoderReport(int width,int height,int limit,int fps,int dropped,int presented) {
+            // Queue both lines together. Earlier PCs ignore SHOWN and still read CAP 1.
+            telemetry("SHOWN "+presented+"\nCAP 1 "+width+" "+height+" "+limit+" "+fps+" "+dropped+"\n");
+        }
         synchronized void telemetry(String line) {
             if (pending.isEmpty()) offer(line); // Never displace touch transitions.
         }

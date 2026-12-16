@@ -198,6 +198,13 @@ partial class MainForm
         quality.SelectedIndex = profile.Resolution == "" || resolutionBox.SelectedIndex > 0 ? (int)profile.Preset : 0;
     }
 
+    static bool IsPublishedTabletApk(string path)
+    {
+        using var file = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file)) ==
+            "BF286FEADE89A42F93C2D945EF6BA0C30159A546E5CC8120E0D09B859B38372D";
+    }
+
     bool working;
     async Task ToolAction(string action)
     {
@@ -218,6 +225,12 @@ partial class MainForm
                 target.ShowDialog(this);
                 return;
             }
+            if (action == "Stream details…")
+            {
+                MessageBox.Show(this,performance.Details.Length == 0 ? "No recent stream data." : performance.Details,
+                    "Stream details • latest sample");
+                return;
+            }
             if (action == "Export diagnostics…")
             {
                 using var save = new SaveFileDialog { Filter = "Text report|*.txt", FileName = "SecondMonitor-report.txt" };
@@ -226,7 +239,7 @@ partial class MainForm
                     // Export fixed diagnostic summaries only. Raw tool output may contain paths and serials.
                     var findings = setupList.Items.Cast<string>().Where(x=>x.StartsWith("OK  ") || x.StartsWith("Check  "));
                     File.WriteAllLines(save.FileName,new[]{ "Second Monitor "+AppUpdates.VersionLabel, Environment.OSVersion.ToString(),
-                        statusLabel.Text, performance.Summary, encoderBox.Text, captureBox.Text, fpsBox.Value+" FPS",
+                        statusLabel.Text, performance.Details, encoderBox.Text, captureBox.Text, fpsBox.Value+" FPS",
                         bitrateBox.Value+" kbit/s", "Displays: "+screens.Length, "Input: "+(displayOnly.Checked?"Disabled":touchCheck.Checked?"Touch":"Mouse") }.Concat(findings));
                 }
                 return;
@@ -280,7 +293,10 @@ partial class MainForm
             {
                 string apk = Path.Combine(AppContext.BaseDirectory,"SecondMonitor.apk");
                 if (!File.Exists(apk)) throw new IOException("The installer includes SecondMonitor.apk. Reinstall or use manual setup.");
-                if (Version.TryParse(t.Version, out Version installed) && installed >= new Version(1,1))
+                // A local installer can bundle a newer APK under the same filename.
+                // Only identify the specific published v1.1 binary as v1.1.
+                if (Version.TryParse(t.Version, out Version installed) && installed >= new Version(1,1) &&
+                    IsPublishedTabletApk(apk))
                 {
                     MessageBox.Show(this, "The bundled APK is version 1.1. Your tablet is already on "+installed+".");
                     return;

@@ -49,8 +49,8 @@ public class StreamStateTest {
         reports.offer("T D 1 0 0");
         reports.telemetry("ignored");
         check(reports.take().startsWith("T D"));
-        reports.telemetry("CAP 1");
-        check(reports.take().equals("CAP 1"));
+        reports.decoderReport(1280,800,60,57,7,172);
+        check(reports.take().equals("SHOWN 172\nCAP 1 1280 800 60 57 7\n"));
         try { dimensions(Integer.MAX_VALUE,720); throw new AssertionError(); } catch (IOException expected) {}
         for (int n : new int[]{-2,0,MAX_FRAME+1}) {
             try { frameSize(n); throw new AssertionError(); } catch (IOException expected) {}

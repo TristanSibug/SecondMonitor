@@ -111,13 +111,50 @@ Test("dashboard avoids blaming an unavailable tablet and discards stale reports"
     for (int i=0; i<3; i++) health.Add(DashboardSample(i*1000));
     Check(health.Title=="PC steady" && health.Latest.Decoder==null && health.Latest.Mbps==8,"legacy statistics");
     live.Reading = new TabletReading(new DecoderReport(1280,800,60,43,10),3000);
-    for (int i=3; i<=10; i++) health.Add(DashboardSample(i*1000,tablet:live.Reading));
+    for (int i=3; i<=5; i++) health.Add(DashboardSample(i*1000,tablet:live.Reading));
+    Check(health.State==HealthState.Minor && health.Advice=="","one reused tablet report triggered advice");
+    live.Reading = live.Reading with { At=6000 };
+    for (int i=6; i<=13; i++) health.Add(DashboardSample(i*1000,tablet:live.Reading));
     Check(health.State==HealthState.Tablet && health.Advice.Contains("40 FPS"),"missing decoder advice");
-    health.Add(DashboardSample(11000,tablet:live.Reading));
+    health.Add(DashboardSample(14000,tablet:live.Reading));
     Check(health.State==HealthState.Stable && health.Latest.Decoder==null,"stale decoder report");
-    Check(health.Expire(15000) && health.State==HealthState.Stalled && !health.Expire(15100),"stalled stream looked healthy");
-    health.Add(DashboardSample(16000));
+    Check(health.Expire(18000) && health.State==HealthState.Stalled && !health.Expire(18100),"stalled stream looked healthy");
+    health.Add(DashboardSample(19000));
     Check(health.Count==1 && health.State==HealthState.Measuring,"history leaked across a stall");
+});
+Test("dashboard tolerates occasional skips and requires consecutive fresh tablet reports", () =>
+{
+    var health = new StreamHealth();
+    var mild = new DecoderReport(1280,800,60,57,7);
+    var exact = mild with { Presented=173 };
+    Check(Math.Abs(mild.SkipFraction.Value-7.0/178)<.00001 && Math.Abs(exact.SkipFraction.Value-7.0/180)<.00001,"skip denominator");
+    Check(mild.Recommended(60)==60 && exact.Recommended(60)==60,"unnecessary downshift to 54 FPS");
+    void Add(long at, DecoderReport report)
+    {
+        health.Add(DashboardSample(at,tablet:new TabletReading(report,at)));
+    }
+    Add(0,exact);
+    Add(3000,exact);
+    Add(6000,exact);
+    Check(health.Title=="Minor frame drops" && health.Advice=="","mild skips prompted tuning");
+    var slow = exact with { Dropped=15 };
+    Add(9000,slow);
+    health.Add(DashboardSample(12000,tablet:health.Latest.Tablet));
+    Add(15000,slow);
+    Check(health.State==HealthState.Minor,"a missing report should break the warning streak");
+    Add(18000,slow);
+    Check(health.Title=="Tablet struggling" && health.Advice.Length>0,"persistent skips overlooked");
+    Add(21000,exact with { Dropped=0, Rendered=60, Limit=59 });
+    Check(health.Title=="Smooth" && health.Advice=="","recovered playback retained advice");
+});
+Test("diagnostics describe local write time and avoid invented GPU timings", () =>
+{
+    var sample = DashboardSample(0,write:2);
+    string details = sample.Diagnostics();
+    Check(details.Contains("<0.1 ms") && details.Contains("local ADB") && details.Contains("Encode + I/O") &&
+        details.Contains("PC misses"),"missing local timings");
+    string gpu = DashboardSample(0,gpu:true).Diagnostics();
+    Check(gpu.Contains("GPU capture") && !gpu.Contains("PC misses") && !gpu.Contains("Encode + I/O"),"GPU fields");
 });
 Test("health advice requires sustained host problems and distinguishes the bottleneck", () =>
 {
@@ -134,7 +171,7 @@ Test("health advice requires sustained host problems and distinguishes the bottl
     Check(Diagnose(DashboardSample(1000,30,15,15,24,tablet))==HealthState.Capture,"slow capture misattributed");
     Check(Diagnose(DashboardSample(1000,30,15,2,24,tablet))==HealthState.Encoder,"encoder delay misattributed");
     Check(Diagnose(DashboardSample(1000,30,15,null,null,tablet,true))==HealthState.LowFps,"GPU timing invented");
-    Check(Diagnose(DashboardSample(1000,60,15,2,4,tablet))==HealthState.Tablet,"slow tablet not detected");
+    Check(Diagnose(DashboardSample(1000,60,15,2,4,tablet))==HealthState.Minor,"one tablet report escalated");
     Check(Diagnose(DashboardSample(1000,60,15,2,4,null,false,6))==HealthState.LowFps,"misses ignored");
     var stable = new StreamHealth();
     for (int i=0;i<40;i++) stable.Add(DashboardSample(i*1000,write:i==38?600:5));

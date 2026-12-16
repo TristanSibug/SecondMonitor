@@ -72,7 +72,7 @@ partial class MainForm
         var top = menu.Items.OfType<ToolStripMenuItem>().ToArray();
         var groups = top.Where(item => item != form.devicesMenu && item.HasDropDownItems).ToArray();
         Check(top.Length == 8 && groups.Length == 4 &&
-            groups.SelectMany(g => g.DropDownItems.OfType<ToolStripMenuItem>()).Select(i => i.Text).Distinct().Count() == 13,
+            groups.SelectMany(g => g.DropDownItems.OfType<ToolStripMenuItem>()).Select(i => i.Text).Distinct().Count() == 14,
             "Tablet and tools keeps all commands in eight rows with four groups");
         menu.Show(form.tools,Point.Empty);
         foreach (var group in groups)
@@ -83,7 +83,7 @@ partial class MainForm
         }
         menu.Close();
         var diagnostics = groups.Single(g => g.Text == "Tests and diagnostics").DropDownItems;
-        Check(diagnostics[2].Enabled && !diagnostics[0].Enabled && !string.IsNullOrEmpty(diagnostics[0].AccessibleDescription),
+        Check(diagnostics[3].Enabled && !diagnostics[2].Enabled && !diagnostics[0].Enabled && !string.IsNullOrEmpty(diagnostics[0].AccessibleDescription),
             "Diagnostics remain available while the stopped benchmark explains why it is disabled");
         var labels = Descendants(form.advanced).OfType<Label>().ToArray();
         var inputs = Descendants(form.advanced).Where(c => c is ComboBox or NumericUpDown or CheckBox).ToArray();
@@ -124,7 +124,13 @@ partial class MainForm
         var reading = new TabletReading(new DecoderReport(1280,800,60,58,1),now);
         for (int i=0;i<4;i++) panel.UpdateSample(new HealthSample(stats,3,5,reading,now+i*1000));
         Check(panel.Visible && panel.Summary.Contains("Tablet 58 FPS") && panel.Summary.Contains("Smooth") &&
-            panel.Summary.Contains("Tablet skips 1"),"Live report includes distinct PC and tablet readings");
+            panel.Summary.Contains("Skipped frames ≈") && !panel.Summary.Contains("USB write") &&
+            !panel.Summary.Contains("PC misses") && panel.Details.Contains("USB write") && panel.Details.Contains("Encode + I/O"),
+            "Compact readings keep technical data in diagnostics");
+        int compact = panel.Height;
+        Check(compact == panel.LogicalToDeviceUnits(194),"Normal dashboard uses one row of metrics");
+        form.UpdateToolItems(groups.Single(g => g.Text == "Tests and diagnostics").DropDown);
+        Check(diagnostics[2].Enabled,"A live sample enables stream details");
         foreach (var palette in new[] {DashboardStyle.Light,DashboardStyle.Dark})
         {
             panel.Style = palette;
@@ -134,10 +140,16 @@ partial class MainForm
                 "Performance dashboard uses the selected theme");
         }
         panel.CheckFreshness(now+8000);
-        Check(panel.Summary.Contains("Waiting for frames") && !panel.Summary.Contains("58 FPS"),"Stall clears obsolete rates");
+        Check(panel.Summary.Contains("Connection unstable") && !panel.Summary.Contains("58 FPS") &&
+            panel.Height>compact && !panel.Details.Contains("USB write"),"Stall clears obsolete rates and shows advice");
         panel.UpdateSample(new HealthSample(stats with { Gpu=true },null,null,null,now+9000));
-        Check(panel.Summary.Contains("Capture —") && panel.Summary.Contains("Tablet —") &&
-            panel.Summary.Contains("Encode + I/O —"),"No synthetic timings on GPU or older APKs");
+        Check(!panel.Summary.Contains("Capture") && !panel.Summary.Contains("Tablet") &&
+            !panel.Summary.Contains("Skipped frames") && panel.Height==compact && panel.Details.Contains("GPU capture"),
+            "Hide unavailable tablet and GPU metrics");
+        var exact = new TabletReading(new DecoderReport(1280,800,60,57,7,173),now+10000);
+        for (int i=0;i<3;i++) panel.UpdateSample(new HealthSample(stats with { Gpu=true },null,null,exact,now+10000+i*1000));
+        Check(panel.Summary.Contains("Minor frame drops") && panel.Summary.Contains($"Skipped frames {3.9:F1}%") &&
+            !panel.Summary.Contains("Try ") && panel.Height==compact,"Exact skip percentage without unnecessary advice");
         form.AppendLog("[ffmpeg] startup detail");
         form.AppendLog("[setup] Check  Encoder failed.");
         Check(!form.useCpu.Enabled && !form.logBox.Text.Contains("startup detail") &&

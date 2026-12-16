@@ -22,6 +22,8 @@ captures/
 # ---- built files: attach these to a GitHub Release instead of committing them ----
 *.apk
 *.aab
+*.keystore
+*.jks
 ffmpeg.exe
 
 # ---- Windows ----

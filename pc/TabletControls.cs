@@ -67,7 +67,7 @@ partial class MainForm
         menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
         AddGroup("Touch tools","Test Windows touch","Calibrate touch…","Reset touch calibration…");
         AddGroup("Device profiles","Save device profile","Load device profile","Manage profiles…");
-        AddGroup("Tests and diagnostics","Streaming benchmark…","Test live stream (15 s)…","Export diagnostics…");
+        AddGroup("Tests and diagnostics","Streaming benchmark…","Test live stream (15 s)…","Stream details…","Export diagnostics…");
         AddGroup("Settings","Save settings","Export settings…","Import settings…","Restore defaults…");
 
         menu.Opening += (_,_) => {
@@ -120,6 +120,8 @@ partial class MainForm
             string reason = item.Text switch {
                 _ when working || checkingSetup || changingMonitor || stopping => "Wait for the current operation to finish.",
                 "Export diagnostics…" => "",
+                "Stream details…" => performance.Details.Length > 0 ? "" :
+                    "Enable Live performance dashboard and wait for stream data.",
                 "Test live stream (15 s)…" => Live?.Playing != true ? "Start a stream and wait for video." :
                     Live?.Trial != null ? "A live benchmark is already running." : "",
                 "Test Windows touch" or "Calibrate touch…" or "Reset touch calibration…" => Live?.Playing != true || displayOnly.Checked ?
