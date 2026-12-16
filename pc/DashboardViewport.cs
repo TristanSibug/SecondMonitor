@@ -136,16 +136,28 @@ partial class MainForm
         }
     }
 
-    // Disabled WinForms buttons do not receive mouse events. Their row does.
+    // Disabled controls do not receive mouse events. Their parent does.
+    string DisabledReason(Control field)
+    {
+        if (field is Button) return field.AccessibleDescription;
+        if (isRunningNow) return "Stop streaming to change this setting.";
+        if (working || stopping || checkingSetup || changingMonitor) return "Wait for the current operation to finish.";
+        if (field == touchCheck && displayOnly.Checked) return "Turn off Display only to enable touch input.";
+        if (field == resolutionBox) return "Select a connected secondary display to change resolution.";
+        if (field == quality && devices.Length > 1 && settings.TabletSerial == "") return "Choose a tablet in Tablet and tools.";
+        return "Select a connected display first.";
+    }
+
     readonly HashSet<Control> explained = new();
     void ExplainDisabled(Control button,string reason)
     {
-        button.AccessibleDescription = reason;
+        if (button is Button) button.AccessibleDescription = button.Enabled ? "" : reason;
         var row = button.Parent;
         if (!explained.Add(row)) return;
         row.MouseMove += (_,e) => {
-            var disabled = row.Controls.OfType<Button>().FirstOrDefault(b => b.Visible && !b.Enabled && b.Bounds.Contains(e.Location));
-            string tip = disabled?.AccessibleDescription ?? "";
+            var disabled = row.Controls.Cast<Control>().FirstOrDefault(c =>
+                !c.Enabled && ((c.Visible && c.Bounds.Contains(e.Location)) || c is NumericUpDown));
+            string tip = disabled == null ? "" : DisabledReason(disabled);
             if (optionHelp.GetToolTip(row) != tip) optionHelp.SetToolTip(row,tip);
         };
     }
@@ -155,6 +167,7 @@ partial class MainForm
         optionHelp.AutoPopDelay = 15000;
         void Help(Control field,string text)
         {
+            ExplainDisabled(field,null);
             field.AccessibleDescription = text;
             optionHelp.SetToolTip(field,text);
             if (field is not CheckBox)
@@ -176,10 +189,10 @@ partial class MainForm
         Help(priorityCheck,"Leave on for gaming. Turn off if encoding falls behind under load.");
         Help(showFpsCheck,"Enable to inspect frame rate, USB stalls and resource use. Leave off to reduce sampling.");
         Help(fallback,"Enable for unattended use. Repeated failures may switch capture or encoding to CPU for this run.");
-        Help(adaptive,"Enable for unstable USB. Sustained congestion lowers quality and briefly reconnects.");
+        Help(adaptive,"For unstable USB. Sustained congestion lowers quality. Restarting the encoder can briefly pause video.");
         Help(displayOnly,"Enable for viewing only. Blocks all tablet input, including keyboard and pen.");
         Help(touchCheck,"Leave on for gestures and pressure. Turn off for mouse-only applications.");
-        Help(keyboard,"Leave off unless you trust the tablet. Allows external keyboard text in the active Windows app.");
+        Help(keyboard,"Leave off unless you trust the tablet. Types external keyboard text into the active PC app. Also enable forwarding on the tablet.");
         Help(rightClick,"Enable in mouse mode for a right click after holding still for 600 ms. Delays normal clicks.");
         Help(runWithWindowsCheck,"Enable for daily use. Adds a Windows sign-in task and runs in the background.");
         Help(autoStartCheck,"Leave off to review settings first. When on, streaming starts on launch if the monitor is available.");

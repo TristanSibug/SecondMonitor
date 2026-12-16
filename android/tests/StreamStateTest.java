@@ -12,6 +12,20 @@ public class StreamStateTest {
         check(notice(true,3000,false)==RECONNECTING && notice(true,10000,false)==CLOSE);
         check(notice(true,100000,true)==RECONNECTING);
         dimensions(1920,1080);
+        FrameHeader header = new FrameHeader();
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream wire = new java.io.DataOutputStream(bytes);
+        for (int value : new int[]{123,FEATURES,TIMED_FRAME,7,321,555,-1}) wire.writeInt(value);
+        java.io.DataInputStream in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        check(header.read(in)==123 && !header.acknowledged);
+        check(header.read(in)==321 && header.acknowledged && header.sample==7);
+        check(header.read(in)==555 && header.sample==0 && header.read(in)==-1);
+        try {
+            new FrameHeader().read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(new byte[]{-1,-1,-1,-3})));
+            throw new AssertionError();
+        } catch (IOException expected) {}
+        check(!sendPen(false,true,true) && !sendPen(true,false,true) &&
+              !sendPen(true,true,false) && sendPen(true,true,true));
         check(java.util.Arrays.equals(scaledSize(1920,1200,1920,1080,1),new int[]{1920,1080}));
         check(java.util.Arrays.equals(scaledSize(1200,1920,1920,1080,1),new int[]{1200,675}));
         check(java.util.Arrays.equals(scaledSize(800,600,1920,1080,0),new int[]{800,600}));

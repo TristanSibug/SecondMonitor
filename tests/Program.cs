@@ -22,6 +22,91 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+Test("startup migration streams on reconnect without enabling launches on attached screens", () =>
+{
+    string path = Path.GetTempFileName();
+    try
+    {
+        File.WriteAllText(path,"MonitorName=DISPLAY8\nAutoStartStreaming=False\n");
+        var old = AppSettings.Load(path);
+        Check(old.ReconnectMonitor && old.StartAfterReconnect && !old.AutoStartStreaming,"lost old reconnect behavior");
+        Check(old.Save(path) && AppSettings.Load(path).StreamOnlyAfterReconnect,"migration was lost on save");
+        File.WriteAllText(path,"MonitorName=DISPLAY8\nAutoStartStreaming=False\nReconnectMonitor=True\n");
+        Check(!AppSettings.Load(path).StartAfterReconnect,"explicit setting overridden");
+        File.WriteAllText(path,"MonitorName=DISPLAY8\nAutoStartStreaming=True\n");
+        Check(AppSettings.Load(path).AutoStartStreaming && !AppSettings.Load(path).StreamOnlyAfterReconnect,"legacy always-on");
+        Check(!new AppSettings().StartAfterReconnect,"fresh installs auto-started");
+    }
+    finally { File.Delete(path); File.Delete(path+".bak"); }
+});
+Test("device bursts wake one watcher and revert to a low-frequency fallback", () =>
+{
+    var usb = new UsbDiscovery { Latest = new CommandResult() };
+    usb.Wake(1000);
+    usb.Wake(1150);
+    Check(usb.Generation == 2 && usb.Changed.WaitOne(0) && !usb.Changed.WaitOne(0),"burst not coalesced");
+    Check(usb.Delay(1200,true,false) < 500 && usb.Delay(6000,true,false) >= 5000,"wrong backoff");
+    Check(usb.Delay(6000,false,true) < usb.Delay(6000,false,false),"authorization not retried quickly");
+});
+Test("five-point calibration ignores outliers and rejects inconsistent or missing taps", () =>
+{
+    var guide = new Calibration(new(1280,800));
+    Check(!guide.Tap(new(1200,780)) && guide.Count == 0 && guide.Correction() == null,"stray tap");
+    for (int i=0;i<5;i++)
+        Check(guide.Tap(new(guide.Target.X+(i==3 ? 70 : 12),guide.Target.Y-7)),"target rejected");
+    Check(guide.Correction() == new System.Drawing.Point(-12,7),"incorrect correction");
+    guide = new Calibration(new(1280,800));
+    for (int i=0;i<5;i++) guide.Tap(new(guide.Target.X+i*30,guide.Target.Y));
+    Check(guide.Correction() == null,"bad fit saved");
+    string path = Path.GetTempFileName();
+    try
+    {
+        var saved = new TouchCorrection(-12,7);
+        saved.Save(path);
+        Check(TouchCorrection.Load(path,new()) == saved,"correction lost");
+        File.WriteAllText(path,"-999\n2");
+        Check(TouchCorrection.Load(path,new()) == new TouchCorrection(0,0),"invalid values accepted");
+    }
+    finally { File.Delete(path); }
+});
+Test("native pen packets preserve pen identity and support leaving hover", () =>
+{
+    Check(IntPtr.Size != 8 || TouchInjector.Pen.PacketSize == 152,"invalid x64 POINTER_TYPE_INFO layout");
+    Check(TouchMessage.TryParse("P D 1 .1 .2 512",out var pen) && pen.IsPen,"pressure lost");
+    Check(TouchMessage.TryParse("T D 1 .1 .2",out var touch) && !touch.IsPen,"touch became pen");
+    Check(TouchMessage.TryParse("P E 1 .1 .2 0",out var leave) && leave.Action=='E',"missing exit");
+    Check(!TouchMessage.TryParse("T E 1 .1 .2",out _),"accepted touch hover exit");
+});
+Test("live benchmark rejects legacy markers and stale acknowledgments", () =>
+{
+    var live = new LiveStream(new(0,0,1280,800),null,new()) { Playing=true, RawTap=null, Trial=new LiveTrial() };
+    var trial = live.Trial;
+    Check(trial.Probe(live,Stopwatch.GetTimestamp())==0,"sent timing data to a legacy decoder");
+    live.Negotiated = true;
+    int id = trial.Probe(live,Stopwatch.GetTimestamp());
+    Check(id > 0 && trial.Probe(live,0)==0,"probe rate not bounded");
+    trial.Acknowledge(id+1);
+    for(int i=0;i<6;i++) trial.Record(new(1,60,1000000,350,.15,120,0,6,"libx264",8000,60,false));
+    Check(trial.Summary(live.Bounds.Size).Contains("No decoded"),"accepted stale reply");
+    trial.Acknowledge(id);
+    trial.Acknowledge(id);
+    trial.Decoder(new DecoderReport(1280,800,30,30,0));
+    string summary = trial.Summary(live.Bounds.Size);
+    Check(summary.Contains("samples: 1") && summary.Contains("30 FPS, 6000 kbit/s"),"bad measurement or recommendation");
+});
+Test("steady-state AVI parsing keeps the existing frame buffer and avoids per-frame allocations", () =>
+{
+    var input = new MemoryStream(Movie(Enumerable.Repeat(Chunk("00dc",new byte[22]),10001).ToArray()));
+    var reader = new AviFrameReader(input);
+    byte[] packet = new byte[64];
+    reader.ReadInto(ref packet,12);
+    long start = GC.GetAllocatedBytesForCurrentThread();
+    for (int i=0;i<10000;i++) if (reader.ReadInto(ref packet,12) != 22) throw new Exception("missing packet");
+    long allocated = GC.GetAllocatedBytesForCurrentThread()-start;
+    Console.WriteLine($"AVI parser: {allocated} bytes allocated over 10,000 frames");
+    Check(allocated < 4096,"per-frame allocations returned");
+});
+
 Test("preferred tablet selection is deterministic and never substitutes a different device", () =>
 {
     var devices = TabletInfo.Devices("List of devices attached\r\na\tdevice\r\nb:5555\tdevice\r\nbad id\tdevice\noff\toffline\n");
@@ -886,6 +971,30 @@ if (args.Contains("--ffmpeg"))
         var sample = EncoderSample.Measure(new AppSettings(),1280,720,CancellationToken.None);
         Check(sample.HasValue && sample.Value.FirstFrameMs>0 && sample.Value.Fps>0,"incomplete benchmark");
         Console.WriteLine(sample.Value);
+    });
+    Test("a bitrate switch keeps two independently encoded segments decodable on one stream", () =>
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            using (var output = File.Create(path))
+            foreach (int rate in new[]{8000,6000})
+            {
+                var start = new ProcessStartInfo("ffmpeg", "-hide_banner -loglevel error -f lavfi -i testsrc2=size=320x200:rate=30 -frames:v 20 "+
+                    EncoderSample.EncoderOptions(new AppSettings{BitrateKbps=rate})+" -g 30 -bf 0 -bsf:v h264_metadata=aud=insert -flush_packets 1 -f avi pipe:1")
+                    { RedirectStandardOutput=true, UseShellExecute=false };
+                using var encoder = Process.Start(start);
+                var frames = new AviFrameReader(encoder.StandardOutput.BaseStream);
+                byte[] packet = null;
+                int size;
+                while ((size = frames.ReadInto(ref packet,12)) > 0) output.Write(packet,12,size);
+                encoder.WaitForExit();
+                Check(encoder.ExitCode==0,"encoder failed");
+            }
+            var decoded = CommandRunner.Run("ffprobe","-v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 \""+path+"\"",10000);
+            Check(decoded.Success && decoded.Output.Trim()=="40","lost frames at bitrate switch: "+decoded.Output);
+        }
+        finally { File.Delete(path); }
     });
     Test("real ffmpeg packets decode and carry SPS/PPS with both encoder header modes", () =>
     {

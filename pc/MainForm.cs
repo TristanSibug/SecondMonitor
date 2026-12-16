@@ -130,7 +130,7 @@ partial class MainForm : Form
     public MainForm()
     {
         engine = new StreamEngine(serial => {
-            var session = new StreamSession(serial);
+            var session = new StreamSession(serial, usb);
             session.ReportDecoder += report => {
                 string device = session.DeviceSerial;
                 RunOnUi(() => DecoderUpdate(device,report));
@@ -274,12 +274,12 @@ partial class MainForm : Form
         priorityCheck = AddCheck(streaming, "Lower priority (game gets CPU first)", 0, 26);
         showFpsCheck = AddCheck(streaming, "Live performance dashboard", 278, 26);
         fallback = AddCheck(streaming, "Allow automatic fallback", 0, 56);
-        adaptive = AddCheck(streaming, "Adjust bitrate for slow USB", 278, 56);
+        adaptive = AddCheck(streaming, "Adaptive bitrate (brief pause)", 278, 56);
 
         var input = Options("Tablet input");
         displayOnly = AddCheck(input, "Display only (disable input)", 0, 26);
         touchCheck = AddCheck(input, "Use Windows touch gestures", 278, 26);
-        keyboard = AddCheck(input, "Allow tablet keyboard text", 0, 56);
+        keyboard = AddCheck(input, "Forward tablet keyboard to PC", 0, 56);
         rightClick = AddCheck(input, "Long press for right click", 278, 56);
 
         var startup = Options("Startup and tray");
@@ -295,6 +295,16 @@ partial class MainForm : Form
         pauseAtDisplayTimeoutCheck = AddCheck(tablet, "Pause at Windows display timeout", 278, 56);
         reconnect = AddCheck(advanced, "Reconnect saved monitor on launch", 0, tablet.Bottom+12);
         reconnect.Width = 350;
+        autoStartCheck.CheckedChanged += (_,_) => {
+            if (!loading && !autoStartCheck.Checked) ClearLegacyStartup();
+        };
+        reconnect.CheckedChanged += (_,_) => {
+            if (!loading && !reconnect.Checked && settings.StreamOnlyAfterReconnect)
+            {
+                ClearLegacyStartup();
+                autoStartCheck.Checked = false;
+            }
+        };
         advanced.Size = new Size(544, tablet.Bottom+44);
 
         startButton = new DashboardButton(ButtonKind.Start) { Text = "Start streaming" };
@@ -736,6 +746,8 @@ partial class MainForm : Form
 
         resolutionBox.Enabled = canChange;
         applyResButton.Enabled = canChange && resolutionBox.SelectedItem is ModeInfo;
+        if (applyResButton.Enabled) applyResButton.AccessibleDescription = "";
+        else if (canChange) applyResButton.AccessibleDescription = "Choose a resolution instead of Leave as is.";
     }
 
     // Runs when you pick a different monitor in the list
@@ -841,7 +853,8 @@ partial class MainForm : Form
         dark.Checked = settings.DarkTheme;
         closeTabletCheck.Checked = settings.CloseTabletOnStop;
         pauseAtDisplayTimeoutCheck.Checked = settings.PauseAtDisplayTimeout;
-        autoStartCheck.Checked = settings.AutoStartStreaming;
+        autoStartCheck.Checked = settings.StartAfterReconnect;
+        UpdateStartupCaption();
         startInTrayCheck.Checked = settings.StartInTray;
         closeToTrayCheck.Checked = settings.CloseToTray;
 
@@ -859,8 +872,25 @@ partial class MainForm : Form
     }
 
     // ==================================================================
-    // ReadControlsIntoSettings: copies what you chose into the settings
+    // Retain the legacy launch policy until the user changes a startup control.
     // ==================================================================
+    void ClearLegacyStartup()
+    {
+        settings.StreamOnlyAfterReconnect = false;
+        UpdateStartupCaption();
+    }
+
+    void UpdateStartupCaption()
+    {
+        bool legacy = settings.StreamOnlyAfterReconnect;
+        autoStartCheck.Text = legacy ? "Stream only after reconnect" : "Stream on launch";
+        string hint = legacy
+            ? "Your previous setup starts video only when restoring a disconnected monitor. Uncheck to disable, then check again to stream on every launch."
+            : "Start streaming on launch when the selected display is ready.";
+        autoStartCheck.AccessibleDescription = hint;
+        optionHelp.SetToolTip(autoStartCheck,hint);
+    }
+
     void ReadControlsIntoSettings()
     {
         settings.Preset = (VideoPreset)quality.SelectedIndex;
@@ -895,7 +925,7 @@ partial class MainForm : Form
         settings.DarkTheme = dark.Checked;
         settings.CloseTabletOnStop = closeTabletCheck.Checked;
         settings.PauseAtDisplayTimeout = pauseAtDisplayTimeoutCheck.Checked;
-        settings.AutoStartStreaming = autoStartCheck.Checked;
+        settings.AutoStartStreaming = autoStartCheck.Checked && !settings.StreamOnlyAfterReconnect;
         settings.StartInTray = startInTrayCheck.Checked;
         settings.CloseToTray = closeToTrayCheck.Checked;
     }
@@ -919,7 +949,7 @@ partial class MainForm : Form
         stopButton.Enabled = isRunning;
         UpdateMonitorControls();
 
-        if (!isRunning) statsLabel.Text = "";
+        if (!isRunning) { statsLabel.Text = ""; nextPoll = 0; }
     }
 
     // Disabling the whole panel makes Windows paint even the headings and
@@ -945,6 +975,8 @@ partial class MainForm : Form
             ? screens[monitorBox.SelectedIndex] : null;
         bool busy = working || changingMonitor || stopping;
         bool ambiguous = settings?.TabletSerial == "" && devices.Length > 1;
+        string unavailable = ambiguous ? "Choose a tablet in Tablet and tools." :
+            busy || checkingSetup ? "Wait for the current operation to finish." : "Connect a display first.";
         monitorToggleButton.Text = selected != null && selected.Attached ? "Disconnect monitor" : "Connect monitor";
         monitorToggleButton.Enabled = !busy && !checkingSetup && selected != null && !selected.Primary && !ShutdownGuard.IsShuttingDown;
         startButton.Enabled = !ambiguous && !busy && !checkingSetup && !isRunningNow && selected != null && selected.Attached;
@@ -954,10 +986,14 @@ partial class MainForm : Form
         refreshButton.Enabled = !busy && !isRunningNow;
         checkSetupButton.Enabled = !busy && !checkingSetup && !isRunningNow;
         UpdateResolutionControls();
-        ExplainDisabled(startButton,ambiguous ? "Choose a tablet in Tablet and tools." : "Connect a display and finish setup checks first.");
+        ExplainDisabled(stopButton,stopping ? "Stopping the stream…" : "Wait for the current operation to finish.");
+        ExplainDisabled(refreshButton,isRunningNow ? "Stop streaming to refresh the monitor list." : "Wait for the current operation to finish.");
+        ExplainDisabled(startButton,unavailable);
         ExplainDisabled(monitorToggleButton,selected?.Primary == true ? "Windows protects the main screen." :
             "Select a secondary monitor and wait for any pending operation.");
-        ExplainDisabled(applyResButton,"Choose a resolution for a connected secondary display while stopped.");
+        ExplainDisabled(applyResButton,isRunningNow ? "Stop streaming to change resolution." :
+            selected?.Primary == true ? "Windows protects the main screen." :
+            "Choose a resolution for a connected secondary display.");
         ExplainDisabled(checkSetupButton,"Stop streaming and finish pending operations first.");
     }
 
@@ -1087,7 +1123,7 @@ partial class MainForm : Form
             if (!selected.Attached && !selected.Primary)
             {
                 if (settings.ReconnectMonitor && (!string.IsNullOrEmpty(settings.MonitorIdentity) || !string.IsNullOrEmpty(settings.MonitorName)))
-                    await ChangeMonitorAsync(settings.AutoStartStreaming);
+                    await ChangeMonitorAsync(settings.StartAfterReconnect);
             }
             else if (settings.AutoStartStreaming)
                 TryStart(false);
@@ -1176,6 +1212,12 @@ partial class MainForm : Form
         // Latch shutdown before WinForms raises closing events. This also works
         // while hidden in the tray and covers both shutdown and user logoff.
         ShutdownGuard.ObserveWindowMessage(message.Msg, message.WParam);
+        // WM_DEVICECHANGE: DBT_DEVNODES_CHANGED, DEVICEARRIVAL or DEVICEREMOVECOMPLETE.
+        if (message.Msg == 0x219 && message.WParam.ToInt64() is 7 or 0x8000 or 0x8004)
+        {
+            usb.Wake(Environment.TickCount64);
+            nextPoll = Environment.TickCount64 + 150;
+        }
         if (DisplayPowerNotifications.TryGetDisplayOff(message.Msg, message.WParam, message.LParam, out bool displayOff))
         {
             if (!appClosing.IsCancellationRequested && engine.ObserveDisplayPower(displayOff))

@@ -99,9 +99,14 @@ class StreamSession : IStreamSession
     bool used;
     bool timerStarted;
     public string DeviceSerial { get { return deviceSerial; } }
-    public StreamSession(string serial = null) { deviceSerial = serial; }
+    readonly UsbDiscovery usb;
+    public StreamSession(string serial = null, UsbDiscovery discovery = null)
+    {
+        deviceSerial = serial;
+        usb = discovery ?? new UsbDiscovery();
+    }
 
-    // Timing test (only used when "Show FPS number" is ticked, standard capture only).
+    // Timing for the dashboard and live benchmark (standard capture only).
     // The capture thread writes down the time each screenshot started; the sending thread
     // reads them back when that picture has been sent, and so measures how long the PC took.
     readonly ConcurrentQueue<long> frameStamps = new ConcurrentQueue<long>();
@@ -185,6 +190,7 @@ class StreamSession : IStreamSession
 
         // This thread watches for the tablet being plugged in. When it appears, it sets up the
         // USB tunnel ("adb reverse") and, if you want, opens the app on the tablet.
+        usb.Latest = null;
         watchThread = new Thread(() => WatchDevices());
         watchThread.IsBackground = true;
         watchThread.Start();
@@ -300,7 +306,8 @@ class StreamSession : IStreamSession
         serial = null;
         state = "none";
 
-        CommandResult result = RunCommand("adb", "devices", 8000);
+        CommandResult result = RunCommand("adb", "devices", 3000);
+        if (running && !result.Cancelled) usb.Latest = result;
         string text = result.Success ? result.Output : null;
         if (text == null)
         {
@@ -322,7 +329,7 @@ class StreamSession : IStreamSession
 
     // ==================================================================
     // WatchDevices: runs in the background while streaming is on.
-    // Twice a second it checks for the tablet. When the tablet APPEARS
+    // It checks on device changes with a polling fallback. When the tablet APPEARS
     // (plugged in, or already plugged in when you pressed Start) it runs
     // "adb reverse" and opens the app on the tablet.
     // ==================================================================
@@ -331,6 +338,7 @@ class StreamSession : IStreamSession
         string lastSerial = null;
         string lastState = null;
         UsbRecovery recovery = new UsbRecovery();
+        var waits = new[] { stop.Token.WaitHandle, usb.Changed };
         Stopwatch clock = Stopwatch.StartNew();
         while (running && !ShutdownGuard.IsShuttingDown)
         {
@@ -366,7 +374,9 @@ class StreamSession : IStreamSession
                     WriteLog("Tablet is offline. Unlock it and reconnect the USB cable.");
             }
             lastState = state;
-            if (stop.Token.WaitHandle.WaitOne(500)) break;
+            int delay = usb.Delay(Environment.TickCount64,currentClient != null,state is "unauthorized" or "offline");
+            int wake = WaitHandle.WaitAny(waits,delay);
+            if (wake == 0 || (wake == 1 && stop.Token.WaitHandle.WaitOne(150))) break;
         }
     }
 
@@ -555,77 +565,89 @@ class StreamSession : IStreamSession
             WriteLog("GPU capture will use screen number " + gpuOutput + ".");
         }
 
-        // Start the video encoder program
-        Process ffmpeg = StartFfmpeg(width, height, gpuOutput);
-        lock (resources)
-        {
-            if (!running) { StopFfmpeg(ffmpeg); ffmpeg.Dispose(); return; }
-            currentFfmpeg = ffmpeg;
-        }
-
-        Interlocked.Exchange(ref lastSent, Environment.TickCount64);
-        using var watchdog = new System.Threading.Timer(_ =>
-        {
-            if (!running || Environment.TickCount64 - Interlocked.Read(ref lastSent) < 8000) return;
+        var live = new LiveStream(monitorBounds,deviceSerial,settings);
+        Live = live;
+        decoderStats = "";
+        var touch = new Thread(() => {
+            ReadTouchLoop(net,live);
             lock (resources)
             {
-                if (!ReferenceEquals(currentFfmpeg, ffmpeg)) return;
+                if (currentClient == client)
+                {
+                    client.Close();
+                    StopFfmpeg(currentFfmpeg);
+                }
+            }
+        }) { IsBackground = true };
+        touch.Start();
+        try
+        {
+            // Change rate at a complete frame boundary. Preserve the USB socket,
+            // input contacts and decoder while replacing only the encoder.
+            while (running && client.Connected && !ShutdownGuard.IsShuttingDown)
+            {
+                int next = RunEncoder(client,live,net,width,height,gpuOutput);
+                if (next <= 0 || !running || !client.Connected) break;
+                settings.BitrateKbps = next;
+                rate.EncoderRestarted();
+                WriteLog($"Adjusting encoder to {next} kbit/s on the current USB connection.");
+            }
+        }
+        finally
+        {
+            live.Playing = false;
+            Live = null;
+            pixels = null;
+            client.Close();
+            JoinWorker(touch);
+        }
+    }
+
+    public volatile LiveStream Live;
+    // The capture thread is sequential across rate changes and reconnections.
+    byte[] pixels;
+
+    int RunEncoder(TcpClient client,LiveStream live,NetworkStream net,int width,int height,int gpuOutput)
+    {
+        using Process ffmpeg = StartFfmpeg(width,height,gpuOutput);
+        lock (resources)
+        {
+            if (!running || !client.Connected) { StopFfmpeg(ffmpeg); return 0; }
+            currentFfmpeg = ffmpeg;
+        }
+        Interlocked.Exchange(ref lastSent,Environment.TickCount64);
+        using var watchdog = new System.Threading.Timer(_ => {
+            if (!running || Environment.TickCount64-Interlocked.Read(ref lastSent) < 8000) return;
+            lock (resources)
+            {
+                if (currentFfmpeg != ffmpeg) return;
                 WriteLog("No frames for eight seconds. Restarting the stream.");
                 client.Close();
                 StopFfmpeg(ffmpeg);
             }
-        }, null, 1000, 1000);
-
-        decoderStats = "";
-        // Thread 1: listens for touch messages from the tablet.
-        // When the tablet goes away, this thread ends and also stops ffmpeg,
-        // so everything else notices and ends too.
-        Thread touchThread = new Thread(() =>
-        {
-            ReadTouchLoop(net);
-            StopFfmpeg(ffmpeg);
-        });
-        touchThread.IsBackground = true;
-        touchThread.Start();
-
-        // Thread 2: shows ffmpeg's error messages in the log (helps when something is wrong)
-        Thread errorThread = new Thread(() => EchoFfmpegErrors(ffmpeg));
-        errorThread.IsBackground = true;
-        errorThread.Start();
-
-        // Thread 3: takes the encoded video out of ffmpeg and sends it to the tablet
-        Thread pumpThread = new Thread(() => PumpVideoToTablet(ffmpeg, net));
-        pumpThread.IsBackground = true;
-        pumpThread.Start();
-
+        },null,1000,1000);
+        int next = 0;
+        var errors = new Thread(() => EchoFfmpegErrors(ffmpeg)) { IsBackground = true };
+        var pump = new Thread(() => PumpVideoToTablet(ffmpeg,net,live,out next)) { IsBackground = true };
         try
         {
-            if (settings.GpuCapture)
-            {
-                // ffmpeg captures the screen by itself, so there is nothing for us to feed it.
-                // We just wait here until the video stops (tablet gone, ffmpeg closed, or Stop pressed).
-                pumpThread.Join();
-            }
+            errors.Start();
+            pump.Start();
+            if (settings.GpuCapture) pump.Join();
             else
             {
-                // Standard capture: this thread takes screenshots and feeds ffmpeg.
-                // It runs until something breaks (tablet unplugged, ffmpeg closed...).
-                CaptureLoop(ffmpeg, width, height);
+                try { CaptureLoop(ffmpeg,width,height,live); }
+                catch (IOException) when (next > 0) { } // Expected closed pipe during a rate switch.
             }
         }
         finally
         {
             StopFfmpeg(ffmpeg);
-            client.Close();
-            JoinWorker(touchThread);
-            JoinWorker(pumpThread);
-            JoinWorker(errorThread);
-            lock (resources)
-            {
-                if (ReferenceEquals(currentFfmpeg, ffmpeg)) currentFfmpeg = null;
-            }
-            ffmpeg.Dispose();
+            if (pump.IsAlive && !pump.Join(1500)) { client.Close(); next = 0; }
+            if (errors.IsAlive) JoinWorker(errors);
+            lock (resources) { if (currentFfmpeg == ffmpeg) currentFfmpeg = null; }
         }
+        return next;
     }
 
     static void JoinWorker(Thread thread)
@@ -823,13 +845,15 @@ class StreamSession : IStreamSession
     // CaptureLoop (STANDARD capture only):
     // screenshot -> raw bytes -> into ffmpeg, many times a second
     // ==================================================================
-    void CaptureLoop(Process ffmpeg, int width, int height)
+    void CaptureLoop(Process ffmpeg, int width, int height, LiveStream live)
     {
         Stream toFfmpeg = ffmpeg.StandardInput.BaseStream;
         int fps = settings.Fps;
 
         // Give GDI+ the actual pipe buffer. Its address remains stable until the bitmap is disposed.
-        byte[] frameBytes = GC.AllocateArray<byte>(checked(width * height * 4), pinned:true);
+        int length = checked(width * height * 4);
+        if (pixels?.Length != length) pixels = GC.AllocateArray<byte>(length,pinned:true);
+        byte[] frameBytes = pixels;
         Bitmap shot = new Bitmap(width,height,width*4,PixelFormat.Format32bppArgb,
             Marshal.UnsafeAddrOfPinnedArrayElement(frameBytes,0));
         Graphics graphics = Graphics.FromImage(shot);
@@ -869,7 +893,7 @@ class StreamSession : IStreamSession
                 graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
 
                 long shotDone = Stopwatch.GetTimestamp(); // for the timing test
-                if (timing) frameStamps.Enqueue(frameStart); // the sending thread will match this to the picture
+                if (timing || live.Trial != null) frameStamps.Enqueue(frameStart); // the sending thread will match this to the picture
 
                 // (d) Give the frame to ffmpeg. If ffmpeg is busy this waits, which
                 // naturally slows us down to the speed of the encoder.
@@ -932,121 +956,102 @@ class StreamSession : IStreamSession
     // What we send to the tablet for each picture:
     //   [4 bytes: size][the picture's bytes]
     // ==================================================================
-    void PumpVideoToTablet(Process ffmpeg, NetworkStream net)
+    void PumpVideoToTablet(Process ffmpeg, NetworkStream net, LiveStream live, out int next)
     {
-        Stream fromFfmpeg = ffmpeg.StandardOutput.BaseStream;
-
-        // FPS counter (only used when "Show FPS" is ticked in the window)
-        int framesThisSecond = 0;
-        long bytesThisSecond = 0;
-        Stopwatch fpsTimer = Stopwatch.StartNew();
-        using var host = Process.GetCurrentProcess();
-        TimeSpan cpu = TimeSpan.Zero;
-
-        // Timing test: how long from "screenshot started" until "picture sent to the tablet"
-        long sumPcTicks = 0, maxPcTicks = 0;
-        int pcFrames = 0;
-        Stopwatch pcReportTimer = Stopwatch.StartNew();
-
-        byte[] sendBuffer = new byte[512 * 1024];
-        bool firstFrame = true;
+        next = 0;
         try
         {
-            if (settings.ShowFps) cpu = host.TotalProcessorTime + ffmpeg.TotalProcessorTime;
-            AviFrameReader frames = new AviFrameReader(fromFfmpeg);
-            int pictureSize;
-            long blockedMs = 0;
-            while ((pictureSize = frames.ReadInto(ref sendBuffer, 4)) != 0)
+            var frames = new AviFrameReader(ffmpeg.StandardOutput.BaseStream);
+            byte[] buffer = new byte[512*1024];
+            using var host = Process.GetCurrentProcess();
+            TimeSpan Cpu() => host.TotalProcessorTime + ffmpeg.TotalProcessorTime;
+            var trial = live.Trial;
+            bool measure = settings.ShowFps || trial != null;
+            TimeSpan cpu = measure ? Cpu() : default;
+            long started = Stopwatch.GetTimestamp(), blocked = 0, bytes = 0, totalPc = 0;
+            long missed = Interlocked.Read(ref skippedCaptures);
+            int count = 0, timed = 0, pictureSize;
+            bool first = true;
+            while ((pictureSize = frames.ReadInto(ref buffer,12)) != 0)
             {
-                PutInt(sendBuffer, 0, pictureSize);
-                long before = Environment.TickCount64;
+                if (trial != live.Trial)
+                {
+                    trial = live.Trial;
+                    if (!settings.ShowFps) frameStamps.Clear();
+                    measure = settings.ShowFps || trial != null;
+                    if (measure) cpu = Cpu();
+                    started = Stopwatch.GetTimestamp();
+                    count = timed = 0;
+                    blocked = bytes = totalPc = 0;
+                    missed = Interlocked.Read(ref skippedCaptures);
+                }
+                long capture = 0;
+                if (!settings.GpuCapture && measure)
+                {
+                    while (frameStamps.Count > 20) frameStamps.TryDequeue(out _);
+                    frameStamps.TryDequeue(out capture);
+                }
+                PutInt(buffer,8,pictureSize);
+                long before = Stopwatch.GetTimestamp();
+                int id = trial?.Probe(live,capture != 0 ? capture : before) ?? 0;
+                if (id > 0)
+                {
+                    PutInt(buffer,0,-3);
+                    PutInt(buffer,4,id);
+                }
                 lock (netWriteLock)
                 {
-                    net.Write(sendBuffer, 0, pictureSize + 4);
+                    int offset = id > 0 ? 0 : 8;
+                    net.Write(buffer,offset,pictureSize+12-offset);
                 }
-                long sent = Environment.TickCount64;
-                Interlocked.Exchange(ref lastSent, sent);
-                blockedMs += sent - before;
-                if (firstFrame)
+                Interlocked.Exchange(ref lastSent,Environment.TickCount64);
+                if (first)
                 {
-                    firstFrame = false;
-                    delivered = true;
+                    first = false;
+                    live.Playing = delivered = true;
                     SetStatus("Tablet connected - streaming");
                 }
-
-                // Timing test (standard capture only: GPU capture has no screenshot time to compare with)
-                if (settings.ShowFps && !settings.GpuCapture)
+                if (!measure && !settings.AdaptiveRate) continue;
+                long now = Stopwatch.GetTimestamp();
+                blocked += now-before;
+                if (capture != 0) { totalPc += now-capture; timed++; }
+                count++;
+                bytes += pictureSize+4;
+                double seconds = (now-started)/(double)Stopwatch.Frequency;
+                if (seconds < 1) continue;
+                double writeMs = blocked*1000.0/Stopwatch.Frequency;
+                if (measure)
                 {
-                    // If pictures were skipped, the list of start times grows. Throw away the oldest ones.
-                    long skipped;
-                    while (frameStamps.Count > 20) frameStamps.TryDequeue(out skipped);
-
-                    long startedAt;
-                    if (frameStamps.TryDequeue(out startedAt))
+                    host.Refresh();
+                    ffmpeg.Refresh();
+                    TimeSpan used = Cpu();
+                    double load = (used-cpu).TotalSeconds/seconds/Environment.ProcessorCount;
+                    cpu = used;
+                    long memory = (host.WorkingSet64+ffmpeg.WorkingSet64)/1048576;
+                    long skipped = Interlocked.Read(ref skippedCaptures);
+                    double pc = totalPc*1000.0/Stopwatch.Frequency/Math.Max(1,timed);
+                    trial?.Record(new StreamSample(seconds,count,bytes,writeMs,load,memory,skipped-missed,
+                        pc,settings.Encoder,settings.BitrateKbps,settings.Fps,settings.GpuCapture));
+                    missed = skipped;
+                    if (settings.ShowFps)
                     {
-                        long pcTicks = Stopwatch.GetTimestamp() - startedAt;
-                        sumPcTicks += pcTicks;
-                        if (pcTicks > maxPcTicks) maxPcTicks = pcTicks;
-                        pcFrames++;
-
-                        if (pcReportTimer.ElapsedMilliseconds >= 5000 && pcFrames > 0)
-                        {
-                            double toMs = 1000.0 / Stopwatch.Frequency;
-                            WriteLog("[timing] PC total (screenshot start -> picture sent to tablet): average "
-                                + (sumPcTicks * toMs / pcFrames).ToString("F1", CultureInfo.InvariantCulture)
-                                + " ms, worst " + (maxPcTicks * toMs).ToString("F1", CultureInfo.InvariantCulture) + " ms");
-                            sumPcTicks = 0; maxPcTicks = 0; pcFrames = 0;
-                            pcReportTimer.Restart();
-                        }
+                        string timing = timed > 0 ? $"PC to send {pc:F1} ms" : "GPU capture";
+                        Stats?.Invoke($"{count/seconds:F1} FPS  •  {bytes*8/seconds/1e6:F1} Mbps  •  USB write {writeMs:F0} ms  •  CPU {load:P0}  •  {memory} MB\n"+
+                            $"{settings.Encoder} • {timing} • {skipped} missed  {decoderStats}");
                     }
                 }
-
-                // FPS counter (only runs when the checkbox is ticked)
-                if (!settings.ShowFps && !settings.AdaptiveRate) continue;
-                framesThisSecond++;
-                bytesThisSecond += pictureSize + 4;
-                if (fpsTimer.ElapsedMilliseconds >= 1000)
+                if (settings.AdaptiveRate)
                 {
-                    Action<string> statsHandler = Stats;
-                    if (settings.AdaptiveRate)
-                    {
-                        int next = rate.Next(settings.BitrateKbps, maxBitrate, blockedMs, fpsTimer.ElapsedMilliseconds);
-                        if (next != settings.BitrateKbps)
-                        {
-                            rate.EncoderRestarted();
-                            settings.BitrateKbps = next;
-                            WriteLog("USB throughput changed. Reconnecting at " + next + " kbit/s.");
-                            break; // New encoder starts with an independent keyframe.
-                        }
-                    }
-                    if (settings.ShowFps && statsHandler != null)
-                    {
-                        double seconds = fpsTimer.Elapsed.TotalSeconds;
-                        host.Refresh();
-                        ffmpeg.Refresh();
-                        var used = host.TotalProcessorTime + ffmpeg.TotalProcessorTime;
-                        double load = (used-cpu).TotalSeconds/seconds/Environment.ProcessorCount;
-                        cpu = used;
-                        long memory = (host.WorkingSet64+ffmpeg.WorkingSet64)/1048576;
-                        statsHandler($"{framesThisSecond/seconds:F1} FPS  •  {bytesThisSecond*8/seconds/1e6:F1} Mbps  •  USB write {blockedMs} ms  •  CPU {load:P0}  •  {memory} MB\n"+
-                            $"{settings.Encoder}  •  {(settings.GpuCapture ? "GPU" : "Standard")}  •  {Interlocked.Read(ref skippedCaptures)} missed  {decoderStats}");
-                    }
-                    blockedMs = 0;
-                    framesThisSecond = 0;
-                    bytesThisSecond = 0;
-                    fpsTimer.Restart();
+                    int change = rate.Next(settings.BitrateKbps,maxBitrate,(long)writeMs,(long)(seconds*1000));
+                    if (change != settings.BitrateKbps) { next = change; break; }
                 }
+                blocked = bytes = totalPc = 0;
+                count = timed = 0;
+                started = now;
             }
         }
-        catch (Exception ex)
-        {
-            if (running) WriteLog("Video stream ended: " + ex.Message);
-        }
-        finally
-        {
-            // Make sure ffmpeg stops, so everything else notices and ends too.
-            StopFfmpeg(ffmpeg);
-        }
+        catch (Exception ex) { if (running) WriteLog("Video stream ended: "+ex.Message); }
+        finally { StopFfmpeg(ffmpeg); }
     }
 
     // ==================================================================
@@ -1068,9 +1073,13 @@ class StreamSession : IStreamSession
     //   action: D = finger down, M = finger moved, U = finger lifted
     //   x and y are fractions of the screen (0.0 = left/top, 1.0 = right/bottom)
     // ==================================================================
-    void ReadTouchLoop(NetworkStream stream)
+    void ReadTouchLoop(NetworkStream stream, LiveStream live)
     {
         TouchInjector injector = null;
+        using var pen = new TouchInjector.Pen();
+        bool penFallback = false;
+        int calibrationFinger = -1;
+        Point tap = default;
         bool pressed = false;
         int startX = 0, startY = 0;
         long began = 0;
@@ -1097,10 +1106,25 @@ class StreamSession : IStreamSession
             {
                 string line = TouchMessage.ReadLine(reader);
                 if (line == null) return;
+                if (line == "HELLO 1" && !live.Negotiated)
+                {
+                    // Only upgraded tablets understand control words between pictures.
+                    byte[] ack = new byte[4];
+                    PutInt(ack,0,-2);
+                    lock (netWriteLock) stream.Write(ack,0,4);
+                    live.Negotiated = true;
+                    continue;
+                }
+                if (line.StartsWith("FRAME ",StringComparison.Ordinal) && int.TryParse(line.AsSpan(6),out int marker))
+                {
+                    live.Trial?.Acknowledge(marker);
+                    continue;
+                }
                 if (line.StartsWith("CAP ",StringComparison.Ordinal))
                 {
-                    if (DecoderReport.Parse(line,out var report))
+                    if (DecoderReport.Parse(line,out var report) && report.Width == live.Bounds.Width && report.Height == live.Bounds.Height)
                     {
+                        live.Trial?.Decoder(report);
                         int recommended = report.Recommended(settings.Fps);
                         decoderStats = $"Tablet {report.Rendered} FPS • try {recommended}";
                         ReportDecoder?.Invoke(report);
@@ -1124,8 +1148,35 @@ class StreamSession : IStreamSession
                 int px = monitorBounds.X + (int)Math.Round(fx * (monitorBounds.Width - 1), MidpointRounding.AwayFromZero);
                 int py = monitorBounds.Y + (int)Math.Round(fy * (monitorBounds.Height - 1), MidpointRounding.AwayFromZero);
 
-                px = Math.Clamp(px+settings.OffsetX,monitorBounds.Left,monitorBounds.Right-1);
-                py = Math.Clamp(py+settings.OffsetY,monitorBounds.Top,monitorBounds.Bottom-1);
+                var raw = live.RawTap;
+                if (raw != null || calibrationFinger == id)
+                {
+                    if (action == 'D' && calibrationFinger == -1)
+                    {
+                        injector?.ReleaseAll();
+                        if (pressed) mouse_event(MOUSEEVENTF_LEFTUP,0,0,0,UIntPtr.Zero);
+                        pressed = false;
+                        mouseFinger = -1;
+                        calibrationFinger = id;
+                        tap = new Point(px-monitorBounds.Left,py-monitorBounds.Top);
+                    }
+                    if (action == 'U' && calibrationFinger == id)
+                    {
+                        calibrationFinger = -1;
+                        raw?.Invoke(tap);
+                    }
+                    continue;
+                }
+                var correction = live.Correction;
+                px = Math.Clamp(px+correction.X,monitorBounds.Left,monitorBounds.Right-1);
+                py = Math.Clamp(py+correction.Y,monitorBounds.Top,monitorBounds.Bottom-1);
+                if (message.IsPen && settings.TouchScreenInput && !penFallback)
+                {
+                    if (pen.Send(action,px,py,message.Pressure)) continue;
+                    penFallback = true;
+                    WriteLog("Native pen unavailable. Using touchscreen input for the stylus.");
+                }
+                if (action == 'E') continue;
                 if (action == 'H')
                 {
                     if (mouseFinger == -1) SetCursorPos(px, py);

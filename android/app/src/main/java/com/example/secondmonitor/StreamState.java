@@ -5,6 +5,38 @@ import java.util.ArrayDeque;
 
 /** Protocol and recovery rules independent of Android UI and decoder APIs. */
 final class StreamState {
+    // These control words are valid only after this client offers HELLO 1.
+    static final int FEATURES = -2, TIMED_FRAME = -3;
+    static final class FrameHeader {
+        volatile boolean acknowledged;
+        int sample;
+
+        int read(java.io.DataInputStream in) throws IOException {
+            int length = in.readInt();
+            if (!acknowledged && length == FEATURES) {
+                acknowledged = true;
+                length = in.readInt();
+            }
+            sample = 0;
+            if (acknowledged && length == TIMED_FRAME) {
+                sample = in.readInt();
+                if (sample <= 0) throw new IOException("Invalid frame marker");
+                length = in.readInt();
+            }
+            return frameSize(length);
+        }
+    }
+
+    static final class Probe {
+        final long pts;
+        final int id;
+        Probe(long pts, int id) { this.pts = pts; this.id = id; }
+    }
+
+    static boolean sendPen(boolean acknowledged, boolean enabled, boolean stylus) {
+        return acknowledged && enabled && stylus;
+    }
+
     static final int MAX_FRAME = 20 * 1024 * 1024;
     static final int STALL_MS = 10000;
     enum Notice { NONE, WAITING, RECONNECTING, CLOSE }

@@ -9,26 +9,32 @@ signing identity. Never silently remove an installed APK to force an upgrade.
 
 ## Using the new controls
 
-- **Tablet and tools** reads one authorized ADB device. Identify shows the device
-  model, OS, physical dimensions and app version. Match selects a supported
-  landscape mode on a secondary display. Inspect the selection before applying it.
-- Save and load device profiles explicitly. The optional saved-tablet trigger
-  requires a matching secondary monitor identity. After pressing Stop, disconnect
-  until the next poll before reconnecting. Profiles do not enable keyboard text.
-- Under **Advanced settings**, fallback and adaptive bitrate start disabled.
-  Fallback retries Standard capture and CPU encoding for the current run.
-  Adaptive bitrate uses time blocked writing to USB as a congestion signal.
-  Changing the bitrate restarts FFmpeg and reconnects the tablet, which can cause
-  a visible interruption. The original bitrate is the upper limit.
-- Check **Show FPS number** for PC throughput. Missed slots count overdue Standard
-  capture opportunities. Decoder skips are reported separately on the tablet.
-- Press Android Back to open the tablet menu. Display controls scaling, brightness
-  and offsets. Test touch shows mapped video coordinates locally and suppresses
-  forwarding until Back. Stylus-only mode ignores fingers. Pressure maps to a
-  Windows touch contact, and hover moves the cursor. This does not emulate a native pen device. During streaming, use **Tablet and tools → Test Windows touch** for a one-minute target on the streamed display.
-- External keyboard forwarding is limited to printable BMP text and requires
-  opt-in on both ends. It types in the focused Windows app. Use only with trusted
-  devices. Display only disables input. Leave pressure disabled on legacy PCs.
+- **Tablet and tools → Choose tablet** remembers a specific authorized tablet.
+  Automatic selection needs exactly one authorized device. Connect two devices,
+  switch the selection while stopped and confirm the other device never receives
+  the stream. USB changes wake detection. A slower poll covers missed events.
+- **Start when saved tablet connects** requires a matching device profile and
+  secondary display. Stop and reconnect the cable to test it. Ensure the tablet
+  is detected as disconnected before reconnecting.
+- Under **Advanced settings → Streaming**, enable **Live performance dashboard**
+  before starting to see throughput below the buttons and detailed timings in
+  **Activity log**. With adaptive bitrate on, induce sustained congestion.
+  Confirm the new rate appears in the log while the same USB socket and input
+  stream remain active. Watch for a brief pause and verify clean video afterwards.
+- Compare **Streaming benchmark** while stopped with **Test live stream (15 s)**
+  while streaming. The first compares encoders using synthetic content. The
+  second samples the current setup. Disconnect halfway and check that partial
+  results are discarded. A legacy APK should show PC results with no decoder
+  acknowledgments. With a new APK, check median and p95 for acknowledged frames.
+- Start video with input enabled. Select **Calibrate touch**, tap the five targets
+  and confirm the proposed correction. Check **Test Windows touch** at each edge
+  after restarting. Cancel with Esc and try inconsistent taps. Both should keep
+  the previous correction. Verify independence across devices and resolutions.
+- Check stylus hover, pressure in a Windows Ink app, lift and hover exit. Confirm
+  finger swipes and pinch still work. Disable pressure or use a legacy host to
+  exercise ordinary touch fallback. Cancel a stroke and disconnect mid-drag.
+- **Forward tablet keyboard to PC** sends printable BMP text to the focused app
+  only when both ends opt in. Use trusted devices. Display only blocks all input.
 
 ## Test matrix
 
@@ -49,8 +55,9 @@ Run `dotnet run --project tests -c Release -- --ffmpeg`. Exercise both encoder
 header modes and verify the first frame arrives before EOF. Pair released and
 candidate PC builds with released and candidate APKs in all four combinations.
 Use defaults for mixed versions. Verify big-endian dimensions, size-prefixed
-Annex B data, touch, mouse fallback and the signed -1 goodbye. Enable pressure
-and keyboard text only for the new pair. Verify legacy touch after disabling both.
+Annex B data, touch, mouse fallback and the signed -1 goodbye. Verify the new APK defaults to ordinary stylus touch when a legacy host ignores
+its greeting. On the new pair, verify pressure and hover, then disable pressure
+and verify touch again. Keep keyboard forwarding off except during its test.
 
 ### Q03 — Recovery
 

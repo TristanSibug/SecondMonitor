@@ -8,6 +8,10 @@
   <ItemGroup>
     <Compile Remove="WindowsDashboard/**/*.cs" />
     <Compile Include="../pc/Performance.cs" />
+    <Compile Include="../pc/Calibration.cs" />
+    <Compile Include="../pc/LiveStream.cs" />
+    <Compile Include="../pc/TouchInjector.cs" />
+    <Compile Include="../pc/PenInjector.cs" />
     <Compile Include="../pc/ScrollMotion.cs" />
     <Compile Include="../pc/VideoPreset.cs" />
     <Compile Include="../pc/StreamRecovery.cs" />

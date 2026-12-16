@@ -204,10 +204,12 @@ partial class MainForm
     async Task ToolAction(string action)
     {
         if (working || checkingSetup || changingMonitor || stopping || ShutdownGuard.IsShuttingDown) return;
+        if (action.StartsWith("Test live stream")) { await BenchmarkLive(); return; }
         working = true;
         UpdateMonitorControls();
         try
         {
+            if (action.StartsWith("Calibrate")) { Calibrate(); return; }
             if (action == "Test Windows touch")
             {
                 int index = monitorBox.SelectedIndex;
@@ -245,7 +247,6 @@ partial class MainForm
                 SaveSettings(true);
                 return;
             }
-            if (action.StartsWith("Calibrate")) { Calibrate(); return; }
             if (action.StartsWith("Streaming")) { await Benchmark(); return; }
             CommandResult Adb(string args) => CommandRunner.Run(ToolFinder.Find("adb"),args,10000,appClosing.Token);
             TabletInfo t = await Task.Run(() => TabletInfo.Read(Adb,settings.TabletSerial));

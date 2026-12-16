@@ -19,7 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices; // lets us call Windows functions (DllImport)
 
-class TouchInjector
+partial class TouchInjector
 {
     // ------------------------------------------------------------------
     // The structures Windows wants. The order and types of the fields must
@@ -104,6 +104,7 @@ class TouchInjector
     // ------------------------------------------------------------------
     // What we remember
     // ------------------------------------------------------------------
+    readonly POINTER_TOUCH_INFO[] contacts = new POINTER_TOUCH_INFO[MaxContacts];
     readonly Dictionary<int,uint> pressures = new();
     readonly object sync = new object();                                 // so two threads never use us at once
     readonly Dictionary<int, POINT> active = new Dictionary<int, POINT>(); // finger number -> where it is now
@@ -213,7 +214,7 @@ class TouchInjector
     // ==================================================================
     bool Inject(int changedId, uint changedFlags)
     {
-        List<POINTER_TOUCH_INFO> contacts = new List<POINTER_TOUCH_INFO>();
+        int count = 0;
 
         foreach (KeyValuePair<int, POINT> finger in active)
         {
@@ -227,12 +228,12 @@ class TouchInjector
                 flags = POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
             }
 
-            contacts.Add(MakeContact(finger.Key, finger.Value, flags));
+            contacts[count++] = MakeContact(finger.Key, finger.Value, flags);
         }
 
-        if (contacts.Count == 0) return true;
+        if (count == 0) return true;
 
-        bool ok = InjectTouchInput((uint)contacts.Count, contacts.ToArray());
+        bool ok = InjectTouchInput((uint)count, contacts);
         if (!ok) LastError = Marshal.GetLastWin32Error();
         return ok;
     }

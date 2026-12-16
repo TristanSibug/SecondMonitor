@@ -58,6 +58,14 @@ partial class MainForm
             "Dark streaming keeps every advanced label and heading legible");
         Check(inputs.Length >= 21 && inputs.All(c => !c.Enabled), "Streaming locks advanced inputs");
 
+        Check(!form.refreshButton.Enabled && form.refreshButton.AccessibleDescription.Contains("Stop streaming"),
+            "Disabled refresh explains why it is locked");
+        Check(form.keyboard.Text == "Forward tablet keyboard to PC" && form.adaptive.Text.Contains("brief pause"),"Clear keyboard and bitrate choices");
+        form.stopping = true;
+        form.UpdateMonitorControls();
+        Check(!form.stopButton.Enabled && form.stopButton.AccessibleDescription.Contains("Stopping"),"Stop explains pending shutdown");
+        form.stopping = false;
+        form.UpdateMonitorControls();
         var map = form.map;
         using var bitmap = new Bitmap(map.Width, map.Height);
         int LeftDisplayColor()

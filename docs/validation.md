@@ -5,6 +5,14 @@ for width/height, followed by a big-endian length and an Annex B H.264 access un
 per picture. The optional `-1` close signal is unchanged. No Android update is
 required for the new framing on the PC's local ffmpeg pipe.
 
+The updated APK offers optional features with an ASCII `HELLO 1` line. The PC
+acknowledges with a big-endian `-2` between pictures. Until then stylus contacts
+use legacy touch messages. Only a negotiated connection may receive a timed
+frame during a live test. This uses `-3`, a positive 32-bit sample ID and the
+normal length-prefixed picture. Android echoes `FRAME <id>` when it releases
+that decoded picture for display. A skipped picture can have no acknowledgment.
+New connections always start without negotiation.
+
 ## Automated checks
 
 With .NET SDK 10 installed, run from the repository root:
@@ -115,11 +123,12 @@ positions, sizes and primary designation before testing:
 3. Confirm unused DISPLAY2..DISPLAY7 source routes do not appear as phantom
    monitors, and only one row is shown per available disconnected target. Add/remove
    another display and confirm the existing selection never changes target identity.
-   Close the app while the secondary is disconnected, then launch it with **Start
-   streaming when opened** unchecked. Confirm it reconnects the saved secondary and
-   starts streaming without a click. Reopening when it is already connected should
-   still honor the checkbox. Confirm automatic tablet opening follows its checkbox. Repeat
-   Stop/disconnect with automatic closing checked and unchecked.
+   Exercise all combinations of **Reconnect saved monitor on launch** and
+   **Stream on launch** with an attached and detached saved display. A legacy
+   settings file with a saved display, auto-start off and no ReconnectMonitor key
+   should show **Stream only after reconnect** and stream only when restoring
+   the detached display. Verify subsequent preference changes survive a restart.
+   Test automatic tablet opening and closing in both states.
 4. Change the primary or unplug the selected display while Stop is pending.
    Confirm the operation refuses a newly primary/missing device and never
    substitutes another display. Test Windows refusal and shutdown/logoff during

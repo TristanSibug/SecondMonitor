@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class MainActivity extends Activity implements SurfaceHolder.Callback {
     private final ExecutorService workers = Executors.newSingleThreadExecutor();
     private final HashSet<Integer> fingers = new HashSet<>();
+    private final boolean[] penContacts = new boolean[32];
     private SharedPreferences prefs;
     private FrameLayout root;
     private SurfaceView surface;
@@ -64,7 +65,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         surface.setOnHoverListener((view,event) -> {
             if (event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS || !prefs.getBoolean("pressure",true))
                 return false;
-            if (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) touch(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE ||
+                event.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT) touch(event);
             return true;
         });
         root.addView(surface);
@@ -253,6 +255,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         final AtomicInteger frames = new AtomicInteger(), dropped = new AtomicInteger();
         volatile long lastFrame = now();
         volatile boolean playing, received;
+        final StreamState.FrameHeader header = new StreamState.FrameHeader();
+        volatile StreamState.Probe probe;
         boolean goodbye;
         volatile boolean codecError;
 
@@ -292,13 +296,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 while (!socket.isClosed()) {
                     int index = decoder.dequeueOutputBuffer(info, 10000);
                     if (index < 0) continue;
+                    long renderedPts = info.presentationTimeUs;
                     int next;
                     while (!socket.isClosed() && (next = decoder.dequeueOutputBuffer(info,0)) >= 0) {
                         decoder.releaseOutputBuffer(index,false);
                         dropped.incrementAndGet();
                         index = next;
+                        renderedPts = info.presentationTimeUs;
                     }
                     decoder.releaseOutputBuffer(index,true);
+                    StreamState.Probe marker = probe;
+                    if (marker != null && marker.pts == renderedPts)
+                        queue.telemetry("FRAME "+marker.id+"\n");
                     lastFrame = now();
                     frames.incrementAndGet();
                     if (since == 0) since = lastFrame;
@@ -336,10 +345,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(),256*1024));
                 int width = in.readInt(), height = in.readInt();
                 StreamState.dimensions(width,height);
+                queue.offer("HELLO 1\n"); // Old PCs ignore this line and still receive T messages.
                 new Thread(this::writeInput,"tablet-input").start();
                 byte[] data = new byte[256*1024];
                 while (!socket.isClosed()) {
-                    int length = StreamState.frameSize(in.readInt());
+                    int length = header.read(in);
                     if (length == -1) { goodbye = true; break; }
                     if (length > data.length) data = new byte[length];
                     in.readFully(data,0,length);
@@ -360,7 +370,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     if (input == null || input.capacity() < length) { codecError = true; return; }
                     input.clear();
                     input.put(data,0,length);
-                    decoder.queueInputBuffer(index,0,length,System.nanoTime()/1000,0);
+                    long pts = System.nanoTime()/1000;
+                    if (header.sample > 0) probe = new StreamState.Probe(pts,header.sample);
+                    decoder.queueInputBuffer(index,0,length,pts,0);
                 }
             } catch (IOException e) {
                 // A missing tunnel, interrupted frame or unplugged cable triggers retry.
@@ -472,7 +484,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         // A cancelled gesture must release the PC contact at its last location.
         if (c != null && !fingers.isEmpty()) {
             StringBuilder batch = new StringBuilder();
-            for (int id : fingers) batch.append("T U ").append(id).append(' ').append(last[id]).append('\n');
+            for (int id : fingers) batch.append(penContacts[id] ? "P U " : "T U ").append(id)
+                .append(' ').append(last[id]).append(penContacts[id] ? " 0\n" : "\n");
             if (!c.queue.offer(batch.toString())) c.close();
         }
         fingers.clear();
@@ -497,7 +510,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (c == null || !c.playing || surface.getWidth()==0 || surface.getHeight()==0) return;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_CANCEL) { releaseTouches(); return; }
-        boolean hover = action == MotionEvent.ACTION_HOVER_MOVE;
+        boolean hover = action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_HOVER_EXIT;
         boolean move = action == MotionEvent.ACTION_MOVE;
         boolean down = action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN;
         if (!hover && !move && !down && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_POINTER_UP) return;
@@ -514,16 +527,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
             if (prefs.getBoolean("displayOnly",false)) continue;
             if (hover) {
-                if (fingers.isEmpty() && !c.queue.offer("P H "+id+" "+x+" "+y+" 0\n")) c.close();
+                if (c.header.acknowledged && fingers.isEmpty() && !c.queue.offer(
+                    (action == MotionEvent.ACTION_HOVER_EXIT ? "P E " : "P H ")+id+" "+x+" "+y+" 0\n")) c.close();
                 return;
             }
             if (down) {
                 if (prefs.getBoolean("pen",false) && event.getToolType(i)!=MotionEvent.TOOL_TYPE_STYLUS) continue;
+                // Keep the contact type stable even if negotiation finishes mid-stroke.
+                penContacts[id] = StreamState.sendPen(c.header.acknowledged,prefs.getBoolean("pressure",true),
+                    event.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS);
                 fingers.add(id);
             } else if (!fingers.contains(id)) continue;
             if (!move && !down) fingers.remove(id);
             last[id] = x+" "+y;
-            boolean pressure = prefs.getBoolean("pressure",true) && event.getToolType(i)==MotionEvent.TOOL_TYPE_STYLUS;
+            boolean pressure = penContacts[id];
             batch.append(pressure ? "P " : "T ").append(move ? 'M' : down ? 'D' : 'U').append(' ').append(id)
                 .append(' ').append(last[id]);
             if (pressure) batch.append(' ').append(Math.max(0,Math.min(1024,Math.round(event.getPressure(i)*1024))));

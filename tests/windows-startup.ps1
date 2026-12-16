@@ -91,7 +91,7 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
         $before = [DashboardWindow]::Position($advanced)
         [DashboardWindow]::Click($advanced)
         Start-Sleep -Milliseconds 350
-        foreach ($caption in 'Streaming', 'Tablet input', 'Startup and tray', 'Tablet app and power', 'Adjust bitrate for slow USB') {
+        foreach ($caption in 'Streaming', 'Tablet input', 'Startup and tray', 'Tablet app and power', 'Adaptive bitrate (brief pause)') {
             if ([DashboardWindow]::Find($window, $caption) -eq [IntPtr]::Zero) { throw "Missing $caption" }
         }
         if ([DashboardWindow]::Position($advanced).Left -ne $before.Left) {
@@ -105,7 +105,7 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
         }
         [DashboardWindow]::Click($advanced)
         Start-Sleep -Milliseconds 350
-        if ([DashboardWindow]::Find($window, 'Adjust bitrate for slow USB') -ne [IntPtr]::Zero) {
+        if ([DashboardWindow]::Find($window, 'Adaptive bitrate (brief pause)') -ne [IntPtr]::Zero) {
             throw 'Advanced settings did not collapse'
         }
         $log = [DashboardWindow]::Find($window, 'Activity log')

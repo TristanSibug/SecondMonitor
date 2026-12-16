@@ -9,9 +9,10 @@ readonly struct TouchMessage
     public readonly int Id;
     public readonly float X, Y;
     public readonly uint Pressure;
-    TouchMessage(char action, int id, float x, float y, uint pressure)
+    public readonly bool IsPen;
+    TouchMessage(char action, int id, float x, float y, uint pressure, bool pen)
     {
-        Pressure = pressure; Action = action; Id = id; X = Math.Clamp(x, 0, 1); Y = Math.Clamp(y, 0, 1);
+        IsPen = pen; Pressure = pressure; Action = action; Id = id; X = Math.Clamp(x, 0, 1); Y = Math.Clamp(y, 0, 1);
     }
 
     public static bool TryParse(string line, out TouchMessage message)
@@ -34,13 +35,13 @@ readonly struct TouchMessage
         else return false;
         if (parts[offset].Length != 1) return false;
         char action = parts[offset][0];
-        if (action != 'D' && action != 'M' && action != 'U' && !(action == 'H' && parts[0] == "P")) return false;
+        if (action != 'D' && action != 'M' && action != 'U' && !(action is 'H' or 'E' && parts[0] == "P")) return false;
         int coordinate = offset == 1 ? 3 : 1;
         float x, y;
         if (!float.TryParse(parts[coordinate], NumberStyles.Float, CultureInfo.InvariantCulture, out x)
             || !float.TryParse(parts[coordinate + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out y)
             || !float.IsFinite(x) || !float.IsFinite(y)) return false;
-        message = new TouchMessage(action, id, x, y, pressure);
+        message = new TouchMessage(action, id, x, y, pressure, parts[0] == "P");
         return true;
     }
 

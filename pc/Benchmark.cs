@@ -8,9 +8,40 @@ partial class MainForm
 {
     (string serial, DecoderReport report)? lastDecoder;
 
+    long decoderAt;
+
+    async Task BenchmarkLive()
+    {
+        var live = Live;
+        if (live == null || !live.Playing || live.Trial != null) return;
+        var trial = new LiveTrial();
+        live.Trial = trial;
+        try
+        {
+            Notify("Measuring for 15 seconds. Keep the desktop moving.");
+            for (int i = 0; i < 15; i++)
+            {
+                await Task.Delay(1000,appClosing.Token);
+                if (Live != live || !live.Playing)
+                {
+                    Notify("Stream changed. Benchmark discarded.");
+                    return;
+                }
+            }
+            live.Trial = null;
+            string summary = trial.Summary(live.Bounds.Size);
+            AppendLog(summary);
+            MessageBox.Show(this,summary,"Live stream benchmark");
+        }
+        catch (OperationCanceledException) { }
+        finally { live.Trial = null; }
+    }
+
     void DecoderUpdate(string serial, DecoderReport report)
     {
-        if (!isRunningNow || lastDecoder == (serial,report)) return;
+        if (!isRunningNow || string.IsNullOrEmpty(serial)) return;
+        decoderAt = Environment.TickCount64;
+        if (lastDecoder == (serial,report)) return;
         bool first = lastDecoder?.serial != serial;
         lastDecoder = (serial,report);
         int fps = report.Recommended((int)fpsBox.Value);
@@ -57,7 +88,8 @@ partial class MainForm
             if (monitorBox.SelectedIndex < 0 || screens[monitorBox.SelectedIndex] != display)
                 throw new InvalidOperationException("Display changed. Run the benchmark again.");
             int target = Math.Min(trial.Fps,mode?.Hz is >= 10 ? mode.Hz : trial.Fps);
-            bool measured = lastDecoder is { } known && known.serial == tablet?.Serial &&
+            bool measured = Environment.TickCount64-decoderAt <= 30000 &&
+                lastDecoder is { } known && known.serial == tablet?.Serial &&
                 known.report.Width == width && known.report.Height == height;
             if (measured) target = lastDecoder.Value.report.Recommended(target);
             // Keep headroom for desktop capture. Favor fast startup among encoders that meet the target.

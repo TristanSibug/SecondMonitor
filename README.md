@@ -230,6 +230,11 @@ once that monitor is ready. You can also leave reconnection off and stream only
 when the display is already connected. Pressing **Connect monitor** manually
 still connects and starts streaming.
 
+Older settings files without a reconnect preference may show **Stream only
+after reconnect**. This preserves automatic streaming only when restoring the
+saved display on launch. Uncheck it to stop that behavior. Check **Stream on
+launch** to start on every launch when the display is ready.
+
 These settings provide additional automation:
 
 1. **Run when Windows starts:** launch Second Monitor when you log in.
@@ -277,14 +282,28 @@ values in place. Existing settings load as Custom until you pick a preset.
   the saved secondary display identity before applying the profile.
 - **Streaming benchmark** measures 120 synthetic frames per encoder, including
   startup time. Review the suggested encoder, display mode and FPS before applying.
-  The benchmark excludes USB and tablet latency. For live results, enable
-  **Live performance dashboard** before starting. CPU and working memory include
-  the Windows app and FFmpeg. The development APK reports decoder limits,
-  rendered FPS and skipped frames to Windows. These reports are optional.
-- **Calibrate touch** adjusts horizontal and vertical offsets in Windows display
-  pixels. With a stream running, open **Test Windows touch** to check alignment.
-  The development APK fits video to the screen by default and forwards pen
-  pressure and hover on compatible hardware. Existing scaling preferences remain.
+  This local test excludes USB and tablet latency. It uses matching tablet reports
+  from the last 30 seconds when available.
+- **Test live stream (15 s)** runs during playback. Keep moving content on the
+  streamed desktop. The report includes throughput, USB write time, CPU and
+  memory for Windows and FFmpeg, missed capture slots and suggested FPS and
+  bitrate. With the updated development APK it also reports decoder feedback
+  and sampled frame acknowledgment times. These include the return trip.
+  Standard capture starts timing at the screenshot. GPU capture starts at
+  encoded output. Neither measurement includes physical screen scanout.
+- **Advanced settings → Streaming → Live performance dashboard** shows the
+  ongoing figures below the action buttons. Enable it before starting a stream.
+  The live test works even with this dashboard turned off.
+- **Calibrate touch** works during a stream with input enabled. Tap the five
+  circles on the tablet and confirm the proposed correction in Windows.
+  Calibration is saved separately for each tablet and resolution. This corrects
+  a consistent offset. For stretching, check video scaling first. Use
+  **Test Windows touch** to verify the result.
+- The development APK fits video by default. With **Use Windows touch gestures**
+  enabled, the current PC and APK builds can forward a supported stylus as a
+  Windows pen with pressure and hover on Windows 10 version 1809 or later.
+  Older hosts receive touch and Windows falls back to touch if pen injection
+  is unavailable. Ordinary finger input still supports multitouch.
 - **Restore defaults** resets app preferences after confirmation. It keeps device
   profiles, monitor layouts and the Windows startup registration.
 
@@ -304,10 +323,11 @@ values in place. Existing settings load as Custom until you pick a preset.
 | GPU capture screen number | Which screen FFmpeg captures. Use -1 to match the Windows display name and position on the default GPU. |
 | Lower priority | Windows gives a game the CPU first. The tablet video may stutter a little instead. |
 | Live performance dashboard | Shows frame rate, throughput, USB write time, CPU, memory and available tablet feedback. |
-| Adjust bitrate for slow USB | Reduces bitrate after sustained congestion. Each change requires a brief reconnect. |
+| Adaptive bitrate (brief pause) | Restarts the encoder on sustained congestion or recovery. Video may pause while the USB connection stays open. |
 | Open tablet app automatically | When the tablet is plugged in, opens the app on it using adb. If you rename the Android package, change `TabletAppComponent` in `StreamEngine.cs`. |
 | Close tablet app when stopped | Closes the tablet app when you stop streaming, disconnect the monitor, or exit the program. |
 | Use Windows touch gestures | Sends genuine touch input to Windows (swipe to scroll, pinch to zoom). Unticked, one finger acts as the mouse. If Windows refuses touch input, the program falls back to mouse mode by itself. |
+| Forward tablet keyboard to PC | Sends printable external keyboard text to the focused Windows app when also enabled on Android. |
 | Run when Windows starts | Adds the program to your Windows startup list (your user account only). |
 | Stream on launch | Starts streaming once the selected display is ready. |
 | Start hidden in the tray | Opens without a window, as an icon in the system tray. |

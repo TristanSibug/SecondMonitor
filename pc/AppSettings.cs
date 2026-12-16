@@ -44,6 +44,8 @@ class AppSettings
     public bool AutoFallback;
     public bool AdaptiveRate;
     public bool ReconnectMonitor = true;
+    public bool StreamOnlyAfterReconnect;
+    public bool StartAfterReconnect => AutoStartStreaming || StreamOnlyAfterReconnect;
     public string TabletSerial = "";
     public int OffsetX = 0;
     public int OffsetY = 0;
@@ -97,7 +99,7 @@ class AppSettings
     {
         AppSettings s = new AppSettings();
 
-        bool recognized = false;
+        bool recognized = false, hasStartupPolicy = false;
         foreach (string line in lines)
         {
             // Each line is "name=value". Find the "=" sign and cut the line in two.
@@ -129,7 +131,8 @@ class AppSettings
             else if (name == "DisplayOnly" && bool.TryParse(value, out flag)) s.DisplayOnly = flag;
             else if (name == "AutoFallback" && bool.TryParse(value, out flag)) s.AutoFallback = flag;
             else if (name == "AdaptiveRate" && bool.TryParse(value, out flag)) s.AdaptiveRate = flag;
-            else if (name == "ReconnectMonitor" && bool.TryParse(value, out flag)) s.ReconnectMonitor = flag;
+            else if (name == "ReconnectMonitor" && bool.TryParse(value, out flag)) { s.ReconnectMonitor = flag; hasStartupPolicy = true; }
+            else if (name == "StreamOnlyAfterReconnect" && bool.TryParse(value, out flag)) s.StreamOnlyAfterReconnect = flag;
             else if (name == "TabletSerial" && TabletInfo.ValidSerial(value)) s.TabletSerial = value;
             else if (name == "OffsetX" && int.TryParse(value, out number)) s.OffsetX = Math.Clamp(number,-200,200);
             else if (name == "OffsetY" && int.TryParse(value, out number)) s.OffsetY = Math.Clamp(number,-200,200);
@@ -142,6 +145,11 @@ class AppSettings
             recognized = true;
         }
         if (!recognized) return null;
+        // Older builds streamed on reconnect even with auto-start unchecked.
+        // Preserve that distinction without starting on an already attached screen.
+        if (!hasStartupPolicy)
+            s.StreamOnlyAfterReconnect = s.MonitorIdentity != "" || s.MonitorName != "";
+        s.StreamOnlyAfterReconnect &= s.ReconnectMonitor && !s.AutoStartStreaming;
         if (s.Encoder is not ("libx264" or "h264_nvenc" or "h264_qsv" or "h264_amf")) s.Encoder = "libx264";
         s.Fps = Math.Clamp(s.Fps, 10,120);
         s.BitrateKbps = Math.Clamp(s.BitrateKbps,1000,50000);
@@ -184,6 +192,7 @@ class AppSettings
                 "AutoFallback=" + AutoFallback,
                 "AdaptiveRate=" + AdaptiveRate,
                 "ReconnectMonitor=" + ReconnectMonitor,
+                "StreamOnlyAfterReconnect=" + StreamOnlyAfterReconnect,
                 "TabletSerial=" + TabletSerial,
                 "OffsetX=" + OffsetX,
                 "OffsetY=" + OffsetY,

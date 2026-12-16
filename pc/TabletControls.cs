@@ -12,6 +12,8 @@ partial class MainForm
     TabletInfo tablet;
     long nextInfo;
     bool polling, requireDetach;
+    CommandResult lastSeen;
+    readonly UsbDiscovery usb = new();
     long nextPoll;
     CheckBox reconnect;
     readonly ToolTip notification = new() { ShowAlways = true };
@@ -42,7 +44,7 @@ partial class MainForm
         menu.Padding = new Padding(4,6,4,6);
         menu.Items.Add(devicesMenu);
         foreach (string action in new[] { "Identify tablet", "Match tablet resolution", "Test Windows touch", "Calibrate touch…",
-            "-", "Save device profile", "Load device profile", "-", "Streaming benchmark…", "Install bundled APK…",
+            "-", "Save device profile", "Load device profile", "-", "Streaming benchmark…", "Test live stream (15 s)…", "Install bundled APK…",
             "Export diagnostics…", "-", "Save settings", "Restore defaults…" })
         {
             if (action == "-") menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
@@ -87,10 +89,13 @@ partial class MainForm
                 string reason = item.Text switch {
                     _ when working || checkingSetup || changingMonitor || stopping => "Wait for the current operation to finish.",
                     "Export diagnostics…" => "",
-                    "Test Windows touch" => !isRunningNow || displayOnly.Checked ? "Start streaming with input enabled." : "",
+                    "Test live stream (15 s)…" => Live?.Playing != true ? "Start a stream and wait for video." :
+                        Live?.Trial != null ? "A live benchmark is already running." : "",
+                    "Test Windows touch" or "Calibrate touch…" => Live?.Playing != true || displayOnly.Checked ?
+                        "Start streaming with input enabled and wait for video." : "",
                     _ when isRunningNow => "Stop streaming to change settings.",
-                    "Calibrate touch…" or "Save settings" or "Restore defaults…" or "Choose tablet" => "",
-                    "Streaming benchmark…" => !startButton.Enabled ? "Connect a display first." : "",
+                    "Save settings" or "Restore defaults…" or "Choose tablet" => "",
+                    "Streaming benchmark…" => startButton.Enabled ? "" : startButton.AccessibleDescription,
                     _ when tablet == null => "Connect and authorize a tablet, then choose it above.",
                     "Match tablet resolution" when !resolutionBox.Enabled => "Select a connected secondary display.",
                     "Load device profile" when !File.Exists(tablet.Profile) => "Save a profile for this tablet first.",
@@ -110,14 +115,23 @@ partial class MainForm
         if (polling || working || checkingSetup || changingMonitor || stopping ||
             Environment.TickCount64 < nextPoll || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
         polling = true;
+        int generation = usb.Generation;
+        bool authorizing = false;
         try
         {
             var token = appClosing.Token;
             CommandResult Adb(string cmd) => CommandRunner.Run(ToolFinder.Find("adb"),cmd,3000,token);
-            var result = await Task.Run(() => Adb("devices"));
+            var result = engine.CurrentSession != null ? usb.Latest : await Task.Run(() => Adb("devices"));
+            if (result == null || generation != usb.Generation) return;
+            if (isRunningNow && result == lastSeen && Environment.TickCount64 < nextInfo) return;
+            lastSeen = result;
+            authorizing = result.Output.Contains("unauthorized") || result.Output.Contains("offline");
             if (token.IsCancellationRequested) return;
             if (!result.Success)
             {
+                lastDecoder = null;
+                devices = Array.Empty<string>();
+                UpdateMonitorControls();
                 tabletLabel.Text = "ADB unavailable • run Check setup";
                 tablet = null;
                 return;
@@ -132,6 +146,7 @@ partial class MainForm
             string serial = TabletInfo.Select(devices,Preferred());
             if (serial == null)
             {
+                lastDecoder = null;
                 if (devices.Length == 0 || (Preferred() != "" && !devices.Contains(Preferred()))) requireDetach = false;
                 tablet = null;
                 optionHelp.SetToolTip(tabletLabel,"");
@@ -143,7 +158,7 @@ partial class MainForm
             if (tablet?.Serial != serial || Environment.TickCount64 >= nextInfo)
             {
                 var info = await Task.Run(() => TabletInfo.Inspect(Adb,serial));
-                if (token.IsCancellationRequested || working || TabletInfo.Select(devices,Preferred()) != serial) return;
+                if (token.IsCancellationRequested || generation != usb.Generation || working || TabletInfo.Select(devices,Preferred()) != serial) return;
                 ShowTablet(info);
                 nextInfo = Environment.TickCount64 + 15000;
             }
@@ -158,7 +173,9 @@ partial class MainForm
         catch (Exception ex) { if (!IsDisposed) AppendLog("Tablet check failed: "+ex.Message); }
         finally
         {
-            nextPoll = Environment.TickCount64 + (isRunningNow ? 2400 : 750);
+            if (generation == usb.Generation)
+                nextPoll = Environment.TickCount64 + (isRunningNow ? 450 :
+                    usb.Delay(Environment.TickCount64,tablet != null,authorizing));
             polling = false;
         }
     }
@@ -172,32 +189,33 @@ partial class MainForm
         optionHelp.SetToolTip(tabletLabel,tabletLabel.Text);
     }
 
+    LiveStream Live => (engine.CurrentSession as StreamSession)?.Live;
+
     void Calibrate()
     {
-        using var dialog = new Form { Text = "Touch calibration", StartPosition = FormStartPosition.CenterParent,
-            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-            ClientSize = new Size(390,200), Font = Font, BackColor = style.Canvas, ForeColor = style.Ink };
-        dialog.Controls.Add(new Label { Bounds = new Rectangle(16,12,358,60),
-            Text = "Adjust in Windows display pixels. Positive moves right or down. Start streaming and use Test Windows touch to verify." });
-        NumericUpDown Offset(string label, int y, int value)
+        var live = Live;
+        if (live?.CalibrationPath == null || !live.Playing)
         {
-            dialog.Controls.Add(new Label { Text = label, Bounds = new Rectangle(16,y,190,28) });
-            var field = new NumericUpDown { Minimum = -200, Maximum = 200, Value = value,
-                Bounds = new Rectangle(218,y,150,28), BackColor = style.Surface, ForeColor = style.Ink };
-            dialog.Controls.Add(field);
-            return field;
+            Notify("Wait for video on an authorized tablet.");
+            return;
         }
-        var x = Offset("Horizontal offset",76,settings.OffsetX);
-        var y = Offset("Vertical offset",110,settings.OffsetY);
-        var save = new Button { Text = "Save", DialogResult = DialogResult.OK, Bounds = new Rectangle(258,154,110,34) };
-        dialog.Controls.Add(save);
-        dialog.AcceptButton = save;
-        dialog.AutoScaleDimensions = new SizeF(96,96);
-        dialog.AutoScaleMode = AutoScaleMode.Dpi;
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        settings.OffsetX = (int)x.Value;
-        settings.OffsetY = (int)y.Value;
-        ReadControlsIntoSettings();
-        SaveSettings(true);
+        using var guide = new CalibrationWindow(live.Bounds,() => Live == live && live.Playing);
+        live.RawTap = point => RunOnUi(() => guide.Tap(point));
+        try
+        {
+            if (guide.ShowDialog(this) != DialogResult.OK || Live != live) return;
+        }
+        finally { live.RawTap = null; }
+        if (guide.Result is not Point correction)
+        {
+            MessageBox.Show(this,"Taps were inconsistent. Try again with the tablet in its usual orientation. The previous calibration is unchanged.");
+            return;
+        }
+        if (MessageBox.Show(this,$"Apply a correction of {correction.X} px horizontally and {correction.Y} px vertically for this tablet at {live.Bounds.Width} × {live.Bounds.Height}?",
+            "Save touch calibration", MessageBoxButtons.YesNo) != DialogResult.Yes || Live != live) return;
+        var value = new TouchCorrection(correction.X,correction.Y);
+        value.Save(live.CalibrationPath);
+        live.Correction = value;
+        Notify("Touch calibrated");
     }
 }
