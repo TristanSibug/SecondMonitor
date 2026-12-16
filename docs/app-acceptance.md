@@ -1,7 +1,8 @@
 # App acceptance checks
 
-The development APK is 1.2 (code 3). The Windows installer still packages the
-checksum-pinned 1.1 (code 2). The 1.2 source reconstructs observable 1.1 behavior
+The local release builder packages Android 1.2 (code 3). The Windows CI
+compatibility installer uses the checksum-pinned 1.1 (code 2).
+The 1.2 source reconstructs observable 1.1 behavior
 from the published package and extends the older checked-in implementation.
 The exact 1.1 source was unavailable. Preserve existing installations when testing.
 Use a separate test device or emulator for a development build with a different
@@ -9,7 +10,7 @@ signing identity. Never silently remove an installed APK to force an upgrade.
 
 ## Development build checks
 
-- With bundled APK 1.1, verify normal video without an update warning. Enabling
+- With the older APK 1.1, verify normal video without an update warning. Enabling
   audio should produce an explanatory log entry and keep video running.
 - With both new builds, play a stereo clip. Verify opt-in, mute, delay,
   change of Windows playback device, Stop, USB reconnection and tablet sleep.
@@ -37,11 +38,12 @@ signing identity. Never silently remove an installed APK to force an upgrade.
   secondary display. Stop and reconnect the cable to test it. Ensure the tablet
   is detected as disconnected before reconnecting.
 - Under **Advanced settings → Streaming**, enable **Live performance dashboard**
-  before starting to see throughput below the buttons and detailed timings in
-  **Activity log**. Confirm that the chart clears on Stop, that stale tablet
-  reports expire and that the GPU path shows dashes for unmeasured timings.
-  On Standard capture, **Encode + I/O** includes the FFmpeg pipes and buffering.
-  Compare PC misses per sample with tablet skips per decoder report separately.
+  before starting. Check that the chart clears on Stop and that tablet FPS and
+  skipped frames disappear when tablet reports expire. Open **Tablet and tools >
+  Tests and diagnostics > Stream details**. GPU capture should explain why it
+  cannot report separate timings. On Standard capture, **Encode + I/O** includes
+  the FFmpeg pipes and buffering. Compare PC misses per sample with tablet skips
+  per decoder report separately.
   With adaptive bitrate on, induce sustained congestion.
   Confirm the new rate appears in the log while the same USB socket and input
   stream remain active. Watch for a brief pause and verify clean video afterwards.
@@ -109,13 +111,21 @@ startup preferences, settings backup and saved monitor identity. Check the UI at
 
 ### Q06 — APK and distribution
 
-CI builds the debug APK and validates package, version and signature. Use
-`python3 .github/scripts/check-app-release.py --tools "$ANDROID_HOME/build-tools/36.0.0" candidate.apk`
-on a signed release build. The default gate requires the published certificate
-and rejects a debuggable replacement. Verify an in-place upgrade on a test
-device containing 1.1 and retain its settings. A development signature is
-allowed only in the separate development check. Existing Windows CI still
-downloads the original APK. Switch packaging only after the upgrade test.
+The Windows test builds Setup with a temporary key in a disposable checkout.
+It checks that the release builder rejects the wrong certificate and packages
+a non-debuggable APK when the certificate matches. The test APK stays on the
+runner. The downloadable CI compatibility build uses Android 1.1.
+
+Build the release locally with `build-installer.bat`. To check a candidate
+independently, run
+`python3 .github/scripts/check-app-release.py --tools "$ANDROID_HOME/build-tools/36.0.0" candidate.apk`.
+The check requires the published certificate and rejects a debuggable APK.
+
+For the [pending upgrade test](backlog.md), leave Android 1.2 installed and
+record a tablet setting such as the display mode. Install the next signed
+version through Setup over USB. Check the installed version with **Identify
+tablet**, then verify the setting, video and touch. Record both versions and
+the result. Reinstalling the same version does not exercise a version upgrade.
 
 ### Q07 — Website, deferred
 
