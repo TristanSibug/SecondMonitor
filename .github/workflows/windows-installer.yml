@@ -7,6 +7,9 @@ on:
     paths:
       - .github/workflows/windows-installer.yml
       - NuGet.Config
+      - android/**
+      - build-apk.bat
+      - build-installer.bat
       - build-exe.bat
       - build-single-file.bat
       - pc/**
@@ -90,16 +93,19 @@ jobs:
           }
           "ISCC=$compiler" >> $env:GITHUB_ENV
 
-      - name: Build the unsigned installer
+      - name: Test the local release builder with a temporary Android key
+        run: ./tests/windows-release.ps1
+
+      - name: Build the compatibility installer with the last published APK (1.1)
         shell: pwsh
         run: |
           & $env:ISCC installer/SecondMonitor.iss
           exit $LASTEXITCODE
 
-      - name: Upload Windows release assets
+      - name: Upload compatibility build only (tablet 1.1)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: SecondMonitor-Windows-x64-unsigned
+          name: SecondMonitor-Windows-x64-unsigned-legacy-tablet-1.1
           path: |
             installer/output/SecondMonitorSetup-*.exe
             installer/output/SecondMonitor-*.exe

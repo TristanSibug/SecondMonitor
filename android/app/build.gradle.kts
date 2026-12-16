@@ -20,6 +20,16 @@ android {
 
     buildTypes {
         release {
+            isDebuggable = false
+            // v1.1 was distributed with the original Android Studio key. Reuse
+            // that key for updates without inheriting the debug build type.
+            if (providers.gradleProperty("signTabletUpdate").orNull == "true") {
+                val original = signingConfigs.getByName("debug")
+                check(original.storeFile?.isFile == true) {
+                    "Original Android keystore missing. Restore the v1.1 debug.keystore backup before building Setup."
+                }
+                signingConfig = original
+            }
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")

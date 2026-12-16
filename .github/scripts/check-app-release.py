@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 root = Path(__file__).resolve().parents[2]
 package = "com.example.secondmonitor"
 # Public signing certificate of the v1.1 APK bundled with Windows v1.5.3.
-certificate = "3e8d15883266c7a41c19fc7c31c29fe4f1c2fc616fab1c1b9e7db93c82b1607e"
+certificate = (root / "android/v1.1-certificate.sha256").read_text().strip()
 
 
 def require(ok, message):

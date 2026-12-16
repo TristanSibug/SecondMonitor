@@ -1,20 +1,8 @@
 @echo off
-REM ==========================================================
-REM  build-installer.bat - builds SecondMonitorSetup-<version>.exe
-REM
-REM  Before you run this:
-REM    1. Run build-exe.bat (it makes the "app" folder).
-REM    2. Put your tablet app in the "installer" folder and name it SecondMonitor.apk.
-REM    3. Install Inno Setup 7 (64-bit edition recommended): https://jrsoftware.org/isinfo.php
-REM
-REM  Result: installer\output\SecondMonitorSetup-<version>.exe
-REM ==========================================================
-
 setlocal
-cd /d "%~dp0installer"
-
-if not exist "..\app\SecondMonitor.exe" goto noexe
-if not exist "SecondMonitor.apk" goto noapk
+rem One local release build. Keep the original tablet signing key on this PC.
+call "%~dp0android\build-env.bat"
+if errorlevel 1 goto failed
 
 REM An explicit ISCC path supports portable or custom Inno Setup 7 installations.
 if defined ISCC (
@@ -41,32 +29,16 @@ for /f "delims=" %%I in ('where ISCC.exe 2^>nul') do (
 goto noinno
 
 :build
-"%ISCC%" SecondMonitor.iss
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "%~dp0installer\Build-Release.ps1"
 if errorlevel 1 goto failed
-echo.
-echo Done. Your installer is in:  %~dp0installer\output
-pause
+if /i not "%~1"=="--no-pause" pause
 exit /b 0
-
-:noexe
-echo app\SecondMonitor.exe was not found. Run build-exe.bat first.
-pause
-exit /b 1
-
-:noapk
-echo installer\SecondMonitor.apk was not found.
-echo Copy your tablet app there and name it SecondMonitor.apk.
-pause
-exit /b 1
 
 :noinno
 echo Inno Setup 7 was not found. Install it from https://jrsoftware.org/isinfo.php
 echo For a custom installation, set ISCC to the full path of its ISCC.exe.
-pause
-exit /b 1
 
 :failed
-echo.
-echo BUILD FAILED. Read the error above.
-pause
+echo BUILD FAILED. Do not distribute files from an earlier build.
+if /i not "%~1"=="--no-pause" pause
 exit /b 1

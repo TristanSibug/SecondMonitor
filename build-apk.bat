@@ -1,17 +1,7 @@
 @echo off
 setlocal
-rem A runtime bundled with an editor may run Gradle but lack the Android build tools.
-set "JDK="
-for %%J in ("%JAVA_HOME%" "%ProgramFiles%\Android\Android Studio\jbr" "%JAVA_HOME_21_X64%") do (
-    if not defined JDK if not "%%~J"=="" if exist "%%~J\bin\java.exe" if exist "%%~J\bin\javac.exe" if exist "%%~J\bin\jlink.exe" set "JDK=%%~J"
-)
-if not defined JDK (
-    echo A full JDK with javac.exe and jlink.exe is required.
-    echo Install Android Studio or set JAVA_HOME to a full JDK 21 folder.
-    goto failed
-)
-set "JAVA_HOME=%JDK%"
-if not defined ANDROID_HOME if exist "%LOCALAPPDATA%\Android\Sdk" set "ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk"
+call "%~dp0android\build-env.bat"
+if errorlevel 1 goto failed
 
 pushd "%~dp0android" || goto failed
 echo Using JDK "%JAVA_HOME%"
@@ -37,9 +27,11 @@ rem Compare only the public certificate. No keystore or password is needed.
 set "APK_FILE=%~1"
 set "APK_SIGNER=%ANDROID_HOME%\build-tools\36.0.0\lib\apksigner.jar"
 if not exist "%APK_SIGNER%" goto unknownSigner
-set "V11_SHA256=3e8d15883266c7a41c19fc7c31c29fe4f1c2fc616fab1c1b9e7db93c82b1607e"
+set "V11_SHA256="
+set /p "V11_SHA256="<"%~dp0android\v1.1-certificate.sha256"
+if not defined V11_SHA256 goto unknownSigner
 powershell.exe -NoProfile -Command ^
-    "$certs = & (Join-Path $env:JAVA_HOME 'bin\java.exe') -jar $env:APK_SIGNER verify --print-certs $env:APK_FILE;" ^
+    "$certs = & (Join-Path $env:JAVA_HOME 'bin\java.exe') --enable-native-access=ALL-UNNAMED -jar $env:APK_SIGNER verify --print-certs $env:APK_FILE;" ^
     "if ($LASTEXITCODE -ne 0) { exit 2 };" ^
     "$digests = @($certs -match '^Signer #\d+ certificate SHA-256 digest: [0-9a-f]{64}$');" ^
     "if ($digests.Count -ne 1) { exit 2 };" ^

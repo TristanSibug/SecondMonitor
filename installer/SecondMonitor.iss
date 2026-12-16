@@ -13,11 +13,7 @@
 ;     Virtual Display Driver
 ;   - adds an uninstaller (this does not remove the programs above, other things may use them)
 ;
-; To build it you need:
-;   1. Inno Setup 7 (64-bit edition recommended): https://jrsoftware.org/isinfo.php
-;   2. ..\app\SecondMonitor.exe   (run build-exe.bat first)
-;   3. installer\SecondMonitor.apk (your tablet app, renamed to SecondMonitor.apk)
-;   Then run build-installer.bat (or open this file in Inno Setup and press Compile).
+; Run build-installer.bat to build both apps and verify the Android update.
 ; ============================================================================
 
 #if Ver < EncodeVer(7, 0, 0)
@@ -27,6 +23,13 @@
 #define MyAppName "Second Monitor"
 #define MyAppVersion "1.6.0"
 #define MyAppExe "SecondMonitor.exe"
+
+#ifndef AppSource
+  #define AppSource "..\app"
+#endif
+#ifndef TabletApk
+  #define TabletApk "SecondMonitor.apk"
+#endif
 
 [Setup]
 ; AppId = the installer's "name tag" for this program. Keep it the same in every version,
@@ -62,9 +65,9 @@ Name: "installdeps"; Description: "Install missing required programs with winget
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
-; Everything build-exe.bat made (except debug files)
-Source: "..\app\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "SecondMonitor.apk"; DestDir: "{app}"; Flags: ignoreversion
+; Package only the clean publish directory and the verified APK.
+Source: "{#AppSource}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#TabletApk}"; DestDir: "{app}"; DestName: "SecondMonitor.apk"; Flags: ignoreversion
 Source: "install-tablet-app.bat"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -79,7 +82,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 ; Optional on the final page: the tablet must already allow USB debugging.
 ; Keep this synchronous so the helper finishes before the PC app is launched.
-Filename: "{cmd}"; Parameters: "/D /C """"{app}\install-tablet-app.bat"""""; Description: "Install tablet app over USB (connect and authorize the tablet first)"; Flags: postinstall skipifsilent runasoriginaluser unchecked
+Filename: "{cmd}"; Parameters: "/D /C """"{app}\install-tablet-app.bat"""""; Description: "Install or update the tablet app over USB (connect and authorize the tablet first)"; Flags: postinstall skipifsilent runasoriginaluser unchecked
 Filename: "{app}\{#MyAppExe}"; Description: "Start {#MyAppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 ; ============================================================================
