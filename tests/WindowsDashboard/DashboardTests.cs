@@ -52,6 +52,22 @@ partial class MainForm
             new DesktopMonitor { Attached = true, Bounds = new Rectangle(1920,0,1920,1080) }
         });
         form.Show();
+        foreach (var palette in new[] { DashboardStyle.Light, DashboardStyle.Dark })
+        foreach (int height in new[] { 38, 57 })
+        {
+            using var item = new ToolStripMenuItem("Identify tablet") { AutoSize = false, Size = new Size(220,height) };
+            using var row = new Bitmap(item.Width,item.Height);
+            using var g = Graphics.FromImage(row);
+            g.Clear(palette.Secondary);
+            var args = new ToolStripItemTextRenderEventArgs(g,item,item.Text,new Rectangle(12,2,190,20),
+                palette.Ink,form.Font,TextFormatFlags.Left);
+            new DashboardMenu(palette).DrawItemText(args);
+            var ink = Enumerable.Range(0,row.Height).Where(y => Enumerable.Range(0,row.Width)
+                .Any(x => Math.Abs(row.GetPixel(x,y).R-palette.Secondary.R) > 40)).ToArray();
+            Check(ink.Length > 0 && Math.Abs(ink.First()-(row.Height-1-ink.Last())) <= 4 &&
+                args.TextRectangle.Left == 12 && args.TextRectangle.Width == 190,
+                $"Menu text sits in the middle of the {height}px highlight and keeps its horizontal inset");
+        }
         var labels = Descendants(form.advanced).OfType<Label>().ToArray();
         var inputs = Descendants(form.advanced).Where(c => c is ComboBox or NumericUpDown or CheckBox).ToArray();
         Check(labels.Length >= 9 && labels.All(l => l.Enabled && l.ForeColor == DashboardStyle.Dark.Ink),

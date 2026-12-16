@@ -221,6 +221,12 @@ sealed class DashboardMenu(DashboardStyle style) : ToolStripProfessionalRenderer
     }
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
+        // WinForms gives padded dropdowns a text box above the row's midpoint.
+        // Keep its horizontal space for checkmarks and submenu arrows.
+        var text = e.TextRectangle;
+        e.TextRectangle = new Rectangle(text.X, 0, text.Width, e.Item.Height);
+        e.TextFormat = (e.TextFormat & ~TextFormatFlags.Bottom) |
+            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
         e.TextColor = e.Item.Enabled ? style.Ink : style.Muted;
         base.OnRenderItemText(e);
     }
