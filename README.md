@@ -274,12 +274,43 @@ High quality turns adaptive bitrate off. The other presets keep your preference.
 Editing video settings switches to Custom. Choosing Custom alone leaves the current
 values in place. Existing settings load as Custom until you pick a preset.
 
+### Tablet audio in development builds
+
+Build both apps from the same checkout. With streaming stopped, open **Advanced
+settings → Tablet audio**, enable **Play PC audio on tablet**, then press
+**Start**. This mirrors the entire default Windows playback mix, including
+notifications. Your PC speakers stay active. Tablet volume starts at 80% and
+doesn't change the Windows volume. If sound arrives before the picture, add
+0–500 ms of delay. This control can only delay sound.
+
+Audio is off by default. The bundled APK 1.1 and earlier development builds
+continue to receive video without audio. The new APK advertises support at
+connection time. The Windows app uses [NAudio](pc/NAudio-LICENSE.txt) for
+WASAPI loopback. Stereo PCM uses about 1.54 Mbit/s of extra USB bandwidth.
+
 ### Tablet and tools
 
 - **Choose tablet** remembers an authorized ADB serial. Automatic selection requires
   a single authorized device. Use **Save device profile** to keep video, input
-  and touch offsets for that device. **Start when saved tablet connects** checks
-  the saved secondary display identity before applying the profile.
+  settings, audio and touch offsets for that device. **Start when saved tablet
+  connects** checks the saved secondary display identity before applying the
+  profile. **Manage profiles** lets you inspect, rename, reset or delete a
+  profile even while the device is offline. Reset preserves its display pairing.
+- **Match tablet resolution** suggests an available Windows mode using Android's
+  active size and rotation. **Advanced settings → Display connection → Match
+  resolution on connect** optionally applies the closest same-orientation mode
+  once per connection on the selected secondary display. This can briefly
+  interrupt a stream. Windows must already offer a suitable mode.
+- **Export settings** saves a private `.smsettings` file including display and
+  tablet identifiers. **Import settings** validates the file and prompts before
+  replacing current preferences. Profiles, calibration, Windows startup
+  registration and monitor layouts are separate.
+- **Activity log** groups messages by time and severity. Select **Technical
+  details** to see commands and timing output. **Copy log** copies visible
+  entries, which may contain paths and device IDs. For sharing, use **Export
+  diagnostics**. **Clear** clears the in-memory history. After an encoder
+  failure, stop streaming and choose **Use CPU** to try Standard capture and
+  libx264 on the next start.
 - **Streaming benchmark** measures 120 synthetic frames per encoder, including
   startup time. Review the suggested encoder, display mode and FPS before applying.
   This local test excludes USB and tablet latency. It uses matching tablet reports
@@ -307,7 +338,8 @@ values in place. Existing settings load as Custom until you pick a preset.
   circles on the tablet and confirm the proposed correction in Windows.
   Calibration is saved separately for each tablet and resolution. This corrects
   a consistent offset. For stretching, check video scaling first. Use
-  **Test Windows touch** to verify the result.
+  **Test Windows touch** to verify the result. During playback, **Reset touch
+  calibration** clears the offset for only this tablet and resolution.
 - The development APK fits video by default. With **Use Windows touch gestures**
   enabled, the current PC and APK builds can forward a supported stylus as a
   Windows pen with pressure and hover on Windows 10 version 1809 or later.
@@ -417,11 +449,12 @@ The APK filename includes the Android version. Debug builds also include `-debug
 ## Known limitations
 
 Development checks and a Windows/tablet validation checklist are documented in
-[docs/validation.md](docs/validation.md).
+[docs/validation.md](docs/validation.md). Planning is separate in the
+[next-week shortlist](docs/next-week.md) and [deferred ideas](docs/backlog.md).
 
 - Programs that don't support touch only react to taps, not swipes. Windows that run as administrator ignore touch unless `SecondMonitor.exe` also runs as administrator.
 - v1.5 updates only the PC program and works with the existing tablet APK. Releases that change the touch protocol may require matching PC and tablet versions.
-- Standard capture draws the cursor as a plain arrow. GPU capture draws the real cursor.
+- Both Standard and GPU capture show the Windows cursor in development builds.
 - Windows only. The tablet needs a cable (USB debugging); there is no wireless mode.
 
 ## Troubleshooting
@@ -439,7 +472,7 @@ Development checks and a Windows/tablet validation checklist are documented in
   **Refresh**, and select the intended secondary display.
 - **`Could not start ffmpeg`**: ffmpeg isn't installed or isn't found. Put `ffmpeg.exe` next to `SecondMonitor.exe` or in PATH.
 - **`Could not run adb`**: Android platform-tools isn't in your PATH.
-- **`Could not open port 7777`**: another copy of the program is still running.
+- **Could not open a local streaming port** — Check Windows network permissions and restart streaming. ADB maps tablet port 7777 to a Windows loopback port chosen for each run.
 - **The tablet app doesn't open by itself**: check the log. The tablet must allow USB debugging for this PC, and the app must be installed.
 - **Black tablet screen + `[ffmpeg]` errors in the log**: read the error. For a graphics-card encoder, try CPU (libx264). For GPU capture, try Standard.
 - **The resolution you want isn't in the list**: the virtual display driver doesn't offer it. Add it to the driver's settings file (`vdd_settings.xml` for Virtual Display Driver) and reload the driver (disable and enable the adapter in Device Manager).

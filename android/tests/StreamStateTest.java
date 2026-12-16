@@ -24,6 +24,21 @@ public class StreamStateTest {
             new FrameHeader().read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(new byte[]{-1,-1,-1,-3})));
             throw new AssertionError();
         } catch (IOException expected) {}
+        bytes.reset();
+        for (int n : new int[]{FEATURES,AUDIO,150,4,0x01234567,321,-1}) wire.writeInt(n);
+        header = new FrameHeader();
+        in = new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+        check(header.read(in)==AUDIO && header.audioDelay==150 && header.audioBytes==4);
+        check(in.readInt()==0x01234567 && header.read(in)==321 && header.read(in)==-1);
+        for (int[] input : new int[][]{{AUDIO,0,4},{FEATURES,AUDIO,0,0},{FEATURES,AUDIO,501,4},
+                {FEATURES,AUDIO,-1,4},{FEATURES,AUDIO,0,3},{FEATURES,AUDIO,0,MAX_AUDIO+4}}) {
+            bytes.reset();
+            for (int n : input) wire.writeInt(n);
+            try {
+                new FrameHeader().read(new java.io.DataInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray())));
+                throw new AssertionError();
+            } catch (IOException expected) {}
+        }
         check(!sendPen(false,true,true) && !sendPen(true,false,true) &&
               !sendPen(true,true,false) && sendPen(true,true,true));
         check(java.util.Arrays.equals(scaledSize(1920,1200,1920,1080,1),new int[]{1920,1080}));

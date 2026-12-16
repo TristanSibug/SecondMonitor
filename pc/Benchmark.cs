@@ -64,32 +64,67 @@ partial class MainForm
         var display = screens[index];
         ReadControlsIntoSettings();
         var trial = settings.Copy();
-        var mode = display.Primary ? null : tablet?.BestMode(resolutionBox.Items.OfType<ModeInfo>(),trial.Fps)
-            ?? resolutionBox.SelectedItem as ModeInfo;
-        int width = mode?.Width ?? display.Bounds.Width;
-        int height = mode?.Height ?? display.Bounds.Height;
+        int generation = usb.Generation;
+        string initialMode = DisplayModes.GetCurrent(display.DeviceName)?.Key;
         var token = appClosing.Token;
         SetAdvancedEnabled(false);
         fpsBox.Enabled = resolutionBox.Enabled = applyResButton.Enabled = false;
         var samples = new List<EncoderSample>();
         string previous = statusLabel.Text;
+        TabletInfo InspectTablet()
+        {
+            CommandResult Adb(string args) => CommandRunner.Run(ToolFinder.Find("adb"),args,3000,token);
+            var result = Adb("devices");
+            token.ThrowIfCancellationRequested();
+            var detected = TabletInfo.Devices(result.Output);
+            string serial = result.Success ? TabletInfo.Select(detected,trial.TabletSerial) : null;
+            if (serial == null && (tablet != null || detected.Length > 0 || trial.TabletSerial != ""))
+                throw new InvalidOperationException("Reconnect the selected tablet or choose Automatic for a local benchmark.");
+            return serial == null ? null : TabletInfo.Inspect(Adb,serial);
+        }
+        void CheckSelection()
+        {
+            token.ThrowIfCancellationRequested();
+            if (generation != usb.Generation || monitorBox.SelectedIndex != index ||
+                screens[index] != display || engine.HasActiveRun)
+                throw new InvalidOperationException("USB or display changed. Run the benchmark again.");
+        }
         try
         {
+            statusLabel.Text = "Checking tablet…";
+            var device = await Task.Run(InspectTablet,token);
+            CheckSelection();
+            var mode = display.Primary ? null : device?.BestMode(resolutionBox.Items.OfType<ModeInfo>(),trial.Fps)
+                ?? resolutionBox.SelectedItem as ModeInfo;
+            int width = mode?.Width ?? display.Bounds.Width;
+            int height = mode?.Height ?? display.Bounds.Height;
+            async Task ValidateTarget()
+            {
+                CheckSelection();
+                var current = await Task.Run(InspectTablet,token);
+                CheckSelection();
+                if (device?.Serial != current?.Serial || device?.Width != current?.Width || device?.Height != current?.Height ||
+                    !monitorConfiguration.List().Any(d => d.Attached && d.Primary == display.Primary &&
+                        d.Identity == display.Identity && d.DeviceName == display.DeviceName &&
+                        d.TargetKey == display.TargetKey && d.Bounds == display.Bounds) ||
+                    DisplayModes.GetCurrent(display.DeviceName)?.Key != initialMode ||
+                    mode != null && !DisplayModes.List(display.DeviceName).Any(m => m.Key == mode.Key))
+                    throw new InvalidOperationException("Tablet or display changed. Run the benchmark again.");
+            }
             foreach (string codec in EncoderCodes)
             {
                 statusLabel.Text = $"Testing {codec}…";
                 trial.Encoder = codec;
                 var sample = await Task.Run(() => EncoderSample.Measure(trial,width,height,token));
-                if (token.IsCancellationRequested) return;
+                CheckSelection();
                 if (sample.HasValue) samples.Add(sample.Value);
                 AppendLog(sample?.ToString() ?? codec+" unavailable or timed out");
             }
             if (samples.Count == 0) throw new InvalidOperationException("No encoder passed. Run Check setup and verify FFmpeg.");
-            if (monitorBox.SelectedIndex < 0 || screens[monitorBox.SelectedIndex] != display)
-                throw new InvalidOperationException("Display changed. Run the benchmark again.");
+            await ValidateTarget();
             int target = Math.Min(trial.Fps,mode?.Hz is >= 10 ? mode.Hz : trial.Fps);
             bool measured = Environment.TickCount64-decoderAt <= 30000 &&
-                lastDecoder is { } known && known.serial == tablet?.Serial &&
+                lastDecoder is { } known && known.serial == device?.Serial &&
                 known.report.Width == width && known.report.Height == height;
             if (measured) target = lastDecoder.Value.report.Recommended(target);
             // Keep headroom for desktop capture. Favor fast startup among encoders that meet the target.
@@ -100,6 +135,9 @@ partial class MainForm
                 (measured ? "Includes recent tablet feedback." : "USB and tablet latency are excluded.")+
                 $"\n\nUse {best.Encoder} at {fps} FPS with this resolution?";
             if (MessageBox.Show(this,summary,"Streaming benchmark",MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            await ValidateTarget();
+            if (measured && Environment.TickCount64-decoderAt > 30000)
+                throw new InvalidOperationException("Tablet feedback expired. Run the benchmark again.");
             encoderBox.SelectedIndex = Array.IndexOf(EncoderCodes,best.Encoder);
             fpsBox.Value = fps;
             if (mode != null) resolutionBox.SelectedItem = mode;
@@ -107,7 +145,7 @@ partial class MainForm
         }
         finally
         {
-            if (!IsDisposed) { statusLabel.Text = previous; SetRunning(false); }
+            if (!IsDisposed) { statusLabel.Text = previous; SetRunning(engine.HasActiveRun); }
         }
     }
 }

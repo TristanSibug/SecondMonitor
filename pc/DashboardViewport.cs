@@ -131,7 +131,7 @@ partial class MainForm
                 panel.Visible = state.open;
                 panel.Height = state.full;
                 sections.Remove(panel);
-                if (state.open && panel == logBox && Visible) Reveal(panel);
+                if (state.open && panel == logSection && Visible) Reveal(panel);
             }
         }
     }
@@ -196,6 +196,10 @@ partial class MainForm
         Help(rightClick,"Enable in mouse mode for a right click after holding still for 600 ms. Delays normal clicks.");
         Help(runWithWindowsCheck,"Enable for daily use. Adds a Windows sign-in task and runs in the background.");
         Help(autoStartCheck,"Leave off to review settings first. When on, streaming starts on launch if the monitor is available.");
+        Help(sendAudio,"Mirror all PC playback to the tablet. Requires an audio-capable APK. PC speakers stay active.");
+        Help(audioVolume,"Adjust the level sent to the tablet. Android media volume also applies.");
+        Help(audioDelay,"If audio arrives before video, delay it by 0–500 milliseconds.");
+        Help(matchResolution,"When an authorized tablet connects, apply the closest supported resolution to the selected secondary display.");
         Help(reconnect,"Leave on to restore the saved monitor at launch. This can move windows even without streaming.");
         Help(startInTrayCheck,"Enable for unattended startup. Open the tray icon to see errors.");
         Help(closeToTrayCheck,"Enable to keep streaming after closing the window. Use Exit in the tray to quit.");

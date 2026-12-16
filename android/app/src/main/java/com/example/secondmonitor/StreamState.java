@@ -6,10 +6,10 @@ import java.util.ArrayDeque;
 /** Protocol and recovery rules independent of Android UI and decoder APIs. */
 final class StreamState {
     // These control words are valid only after this client offers HELLO 1.
-    static final int FEATURES = -2, TIMED_FRAME = -3;
+    static final int FEATURES = -2, TIMED_FRAME = -3, AUDIO = -4, MAX_AUDIO = 9600;
     static final class FrameHeader {
         volatile boolean acknowledged;
-        int sample;
+        int sample, audioDelay, audioBytes;
 
         int read(java.io.DataInputStream in) throws IOException {
             int length = in.readInt();
@@ -18,6 +18,13 @@ final class StreamState {
                 length = in.readInt();
             }
             sample = 0;
+            if (acknowledged && length == AUDIO) {
+                audioDelay = in.readInt();
+                audioBytes = in.readInt();
+                if (audioDelay < 0 || audioDelay > 500 || audioBytes < 4 || audioBytes > MAX_AUDIO || audioBytes%4 != 0)
+                    throw new IOException("Invalid audio packet");
+                return AUDIO;
+            }
             if (acknowledged && length == TIMED_FRAME) {
                 sample = in.readInt();
                 if (sample <= 0) throw new IOException("Invalid frame marker");

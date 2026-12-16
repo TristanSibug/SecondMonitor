@@ -70,6 +70,8 @@ partial class MainForm : Form
     Label statusLabel;
     readonly PerformancePanel performance = new();
     bool revealPerformance;
+    CheckBox sendAudio, matchResolution;
+    NumericUpDown audioVolume, audioDelay;
     TextBox logBox;               // the big text area at the bottom
 
     // The little icon near the clock (system tray)
@@ -302,8 +304,19 @@ partial class MainForm : Form
         closeTabletCheck = AddCheck(tablet, "Close tablet app when stopped", 278, 26);
         knownTablet = AddCheck(tablet, "Start when saved tablet connects", 0, 56);
         pauseAtDisplayTimeoutCheck = AddCheck(tablet, "Pause at Windows display timeout", 278, 56);
-        reconnect = AddCheck(advanced, "Reconnect saved monitor on launch", 0, tablet.Bottom+12);
-        reconnect.Width = 350;
+        var connection = Options("Display connection");
+        reconnect = AddCheck(connection, "Reconnect saved monitor on launch", 0, 26);
+        matchResolution = AddCheck(connection, "Match resolution on connect", 278, 26);
+        matchResolution.CheckedChanged += (_,_) => matchedSerial = null;
+        connection.Height = 56;
+        var audio = Options("Tablet audio");
+        audio.Top = connection.Bottom+18;
+        sendAudio = AddCheck(audio,"Play PC audio on tablet",0,26);
+        var levels = new DashboardPanel { Top=audio.Top+58, Size=new Size(544,88) };
+        advanced.Controls.Add(levels);
+        audio.Height = 56;
+        audioVolume = AddNumber(levels,"Tablet volume (%)",0,0,100,5);
+        audioDelay = AddNumber(levels,"Audio delay (ms)",1,0,500,10);
         autoStartCheck.CheckedChanged += (_,_) => {
             if (!loading && !autoStartCheck.Checked) ClearLegacyStartup();
         };
@@ -314,7 +327,7 @@ partial class MainForm : Form
                 autoStartCheck.Checked = false;
             }
         };
-        advanced.Size = new Size(544, tablet.Bottom+44);
+        advanced.Size = new Size(544,levels.Bottom);
 
         startButton = new DashboardButton(ButtonKind.Start) { Text = "Start streaming" };
         startButton.Font = new Font("Segoe UI Semibold", 10);
@@ -769,7 +782,7 @@ partial class MainForm : Form
     // ApplySelectedResolution: changes the selected monitor to the chosen
     // resolution. Returns true if that worked (or if there was nothing to do).
     // ==================================================================
-    async Task<bool> ApplySelectedResolution()
+    async Task<bool> ApplySelectedResolution(string automaticSerial = null)
     {
         ModeInfo mode = resolutionBox.SelectedItem as ModeInfo;
         if (mode == null)
@@ -791,7 +804,9 @@ partial class MainForm : Form
             return false;
         }
 
-        if (working || changingMonitor || isRunningNow || stopping || checkingSetup) return false;
+        if (working || changingMonitor || (isRunningNow && automaticSerial == null) || stopping || checkingSetup) return false;
+        int generation = usb.Generation;
+        string preferred = engine.ActiveTablet ?? settings.TabletSerial;
         working = true;
         SetAdvancedEnabled(false);
         fpsBox.Enabled = false;
@@ -800,6 +815,17 @@ partial class MainForm : Form
         {
             var token = appClosing.Token;
             var result = await Task.Run(() => {
+                if (automaticSerial != null)
+                {
+                    var list = CommandRunner.Run(ToolFinder.Find("adb"),"devices",3000,token);
+                    if (!list.Success || TabletInfo.Select(TabletInfo.Devices(list.Output),preferred) != automaticSerial ||
+                        generation != usb.Generation)
+                        return (applied:false,detail:"Tablet changed. Skipped automatic resolution change.");
+                }
+                if (token.IsCancellationRequested || !Array.Exists(monitorConfiguration.List(), d =>
+                    d.Attached && !d.Primary && d.DeviceName == s.DeviceName &&
+                    d.Identity == s.Identity && d.TargetKey == s.TargetKey))
+                    return (applied:false,detail:"Display changed. Refresh before retrying.");
                 bool applied = DisplayModes.Apply(s.DeviceName,mode,out string detail);
                 return (applied,detail);
             }, token);
@@ -853,6 +879,10 @@ partial class MainForm : Form
         displayOnly.Checked = settings.DisplayOnly;
         fallback.Checked = settings.AutoFallback;
         adaptive.Checked = settings.AdaptiveRate;
+        sendAudio.Checked = settings.StreamAudio;
+        audioVolume.Value = settings.AudioVolume;
+        audioDelay.Value = settings.AudioDelay;
+        matchResolution.Checked = settings.MatchOnConnect;
         reconnect.Checked = settings.ReconnectMonitor;
         knownTablet.Checked = settings.StartOnKnownTablet;
         keyboard.Checked = settings.KeyboardText;
@@ -925,6 +955,10 @@ partial class MainForm : Form
         settings.DisplayOnly = displayOnly.Checked;
         settings.AutoFallback = fallback.Checked;
         settings.AdaptiveRate = adaptive.Checked;
+        settings.StreamAudio = sendAudio.Checked;
+        settings.AudioVolume = (int)audioVolume.Value;
+        settings.AudioDelay = (int)audioDelay.Value;
+        settings.MatchOnConnect = matchResolution.Checked;
         settings.ReconnectMonitor = reconnect.Checked;
         settings.StartOnKnownTablet = knownTablet.Checked;
         settings.KeyboardText = keyboard.Checked;
@@ -983,6 +1017,7 @@ partial class MainForm : Form
         DesktopMonitor selected = screens != null && monitorBox.SelectedIndex >= 0 && monitorBox.SelectedIndex < screens.Length
             ? screens[monitorBox.SelectedIndex] : null;
         bool busy = working || changingMonitor || stopping;
+        useCpu.Enabled = !busy && !checkingSetup && !isRunningNow;
         bool ambiguous = settings?.TabletSerial == "" && devices.Length > 1;
         string unavailable = ambiguous ? "Choose a tablet in Tablet and tools." :
             busy || checkingSetup ? "Wait for the current operation to finish." : "Connect a display first.";
@@ -1314,12 +1349,11 @@ partial class MainForm : Form
             setupList.Items.Add(result);
             setupList.TopIndex = Math.Max(0, setupList.Items.Count - 5);
         }
-        // Keep the log from growing forever
-        if (logBox.TextLength > 30000)
-        {
-            logBox.Text = logBox.Text.Substring(15000);
-        }
-        logBox.AppendText(message + Environment.NewLine);
+        bool suggested = activity.SuggestCpu;
+        string line = activity.Add(message,technicalLog.Checked);
+        if (activity.SuggestCpu && !suggested) useCpu.Visible = true;
+        if (line == null) RefreshLog();
+        else if (line.Length > 0) logBox.AppendText(line);
     }
 
     // Runs 'action' on the window's own thread (the only thread allowed to change controls)

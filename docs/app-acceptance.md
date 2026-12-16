@@ -7,6 +7,26 @@ The exact 1.1 source was unavailable. Preserve existing installations when testi
 Use a separate test device or emulator for a development build with a different
 signing identity. Never silently remove an installed APK to force an upgrade.
 
+## Development build checks
+
+- With bundled APK 1.1, verify normal video without an update warning. Enabling
+  audio should produce an explanatory log entry and keep video running.
+- With both new builds, play a stereo clip. Verify opt-in, mute, delay,
+  change of Windows playback device, Stop, USB reconnection and tablet sleep.
+  Check that old audio does not replay and the PC volume stays unchanged.
+- Check Android size overrides in both orientations. Auto-match must skip the
+  primary monitor, detached displays and unsupported orientations. Changing
+  the resolution manually should stick until the next connection.
+- Reset calibration at one resolution, then verify another resolution retains
+  its correction. Inspect, rename and reset an offline profile, cancel a
+  deletion and verify that deleting it leaves its calibration in place.
+- Export settings, change a value, import and confirm the value is restored.
+  Cancel a second import. A truncated file must be rejected without changes.
+- Change displays or disconnect the tablet while a benchmark recommendation
+  is open. Verify accepting a stale result leaves preferences unchanged.
+- Filter, copy and clear activity entries. On encoder failure, verify **Use CPU**
+  unlocks only when stopped and selects Standard capture with libx264.
+
 ## Using the new controls
 
 - **Tablet and tools → Choose tablet** remembers a specific authorized tablet.

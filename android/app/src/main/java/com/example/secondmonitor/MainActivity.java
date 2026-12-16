@@ -255,12 +255,14 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         final AtomicInteger frames = new AtomicInteger(), dropped = new AtomicInteger();
         volatile long lastFrame = now();
         volatile boolean playing, received;
+        final TabletAudio audio = new TabletAudio(queue);
         final StreamState.FrameHeader header = new StreamState.FrameHeader();
         volatile StreamState.Probe probe;
         boolean goodbye;
         volatile boolean codecError;
 
         void close() {
+            audio.close();
             queue.close();
             try { socket.close(); } catch (IOException ignored) {}
         }
@@ -345,11 +347,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 DataInputStream in = new DataInputStream(new BufferedInputStream(socket.getInputStream(),256*1024));
                 int width = in.readInt(), height = in.readInt();
                 StreamState.dimensions(width,height);
-                queue.offer("HELLO 1\n"); // Old PCs ignore this line and still receive T messages.
+                queue.offer("HELLO 1\nAUDIO 1\n"); // Old PCs ignore this line and still receive T messages.
                 new Thread(this::writeInput,"tablet-input").start();
                 byte[] data = new byte[256*1024];
                 while (!socket.isClosed()) {
                     int length = header.read(in);
+                    if (length == StreamState.AUDIO) {
+                        audio.read(in,header.audioBytes,header.audioDelay);
+                        continue;
+                    }
                     if (length == -1) { goodbye = true; break; }
                     if (length > data.length) data = new byte[length];
                     in.readFully(data,0,length);

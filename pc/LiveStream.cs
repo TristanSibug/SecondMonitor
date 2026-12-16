@@ -12,6 +12,7 @@ sealed class LiveStream
     public volatile TouchCorrection Correction;
     public volatile Action<Point> RawTap;
     public volatile bool Playing, Negotiated;
+    public volatile bool AudioOffered = false;
     public volatile LiveTrial Trial;
     public volatile TabletReading Reading;
     public int Sequence;

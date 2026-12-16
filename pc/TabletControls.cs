@@ -11,6 +11,7 @@ partial class MainForm
     string[] devices = Array.Empty<string>();
     TabletInfo tablet;
     long nextInfo;
+    string matchedSerial;
     bool polling, requireDetach;
     CommandResult lastSeen;
     readonly UsbDiscovery usb = new();
@@ -24,9 +25,10 @@ partial class MainForm
             Math.Max(0, ClientSize.Height-LogicalToDeviceUnits(54)), 2200);
     }
 
-    bool SaveSettings(bool interactive, bool notify = true, string profile = null)
+    bool SaveSettings(bool interactive, bool notify = true, string profile = null, AppSettings data = null)
     {
-        while (!(profile == null ? settings.Save() : settings.Save(profile)))
+        data ??= settings;
+        while (!(profile == null ? data.Save() : data.Save(profile)))
         {
             const string error = "Could not save settings. Check free space and write access to AppData\\Roaming\\SecondMonitor. Your changes are still in memory.";
             AppendLog(error);
@@ -43,9 +45,9 @@ partial class MainForm
         menu.ShowItemToolTips = true;
         menu.Padding = new Padding(4,6,4,6);
         menu.Items.Add(devicesMenu);
-        foreach (string action in new[] { "Identify tablet", "Match tablet resolution", "Test Windows touch", "Calibrate touch…",
-            "-", "Save device profile", "Load device profile", "-", "Streaming benchmark…", "Test live stream (15 s)…", "Install bundled APK…",
-            "Export diagnostics…", "-", "Save settings", "Restore defaults…" })
+        foreach (string action in new[] { "Identify tablet", "Match tablet resolution", "Test Windows touch", "Calibrate touch…", "Reset touch calibration…",
+            "-", "Save device profile", "Load device profile", "Manage profiles…", "-", "Streaming benchmark…", "Test live stream (15 s)…", "Install bundled APK…",
+            "Export diagnostics…", "-", "Save settings", "Export settings…", "Import settings…", "Restore defaults…" })
         {
             if (action == "-") menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
             else menu.Items.Add(action,null,async (_,_) => await ToolAction(action));
@@ -73,6 +75,7 @@ partial class MainForm
                 entry.Click += (_,_) => {
                     if (isRunningNow || working) return;
                     settings.TabletSerial = serial;
+                    matchedSerial = null;
                     tablet = null;
                     tabletLabel.Text = "";
                     nextPoll = nextInfo = 0;
@@ -91,10 +94,10 @@ partial class MainForm
                     "Export diagnostics…" => "",
                     "Test live stream (15 s)…" => Live?.Playing != true ? "Start a stream and wait for video." :
                         Live?.Trial != null ? "A live benchmark is already running." : "",
-                    "Test Windows touch" or "Calibrate touch…" => Live?.Playing != true || displayOnly.Checked ?
+                    "Test Windows touch" or "Calibrate touch…" or "Reset touch calibration…" => Live?.Playing != true || displayOnly.Checked ?
                         "Start streaming with input enabled and wait for video." : "",
                     _ when isRunningNow => "Stop streaming to change settings.",
-                    "Save settings" or "Restore defaults…" or "Choose tablet" => "",
+                    "Save settings" or "Export settings…" or "Import settings…" or "Manage profiles…" or "Restore defaults…" or "Choose tablet" => "",
                     "Streaming benchmark…" => startButton.Enabled ? "" : startButton.AccessibleDescription,
                     _ when tablet == null => "Connect and authorize a tablet, then choose it above.",
                     "Match tablet resolution" when !resolutionBox.Enabled => "Select a connected secondary display.",
@@ -129,6 +132,7 @@ partial class MainForm
             if (token.IsCancellationRequested) return;
             if (!result.Success)
             {
+                matchedSerial = null;
                 lastDecoder = null;
                 devices = Array.Empty<string>();
                 UpdateMonitorControls();
@@ -146,6 +150,7 @@ partial class MainForm
             string serial = TabletInfo.Select(devices,Preferred());
             if (serial == null)
             {
+                matchedSerial = null;
                 lastDecoder = null;
                 if (devices.Length == 0 || (Preferred() != "" && !devices.Contains(Preferred()))) requireDetach = false;
                 tablet = null;
@@ -162,13 +167,33 @@ partial class MainForm
                 ShowTablet(info);
                 nextInfo = Environment.TickCount64 + 15000;
             }
-            if (requireDetach || !knownTablet.Checked || !startButton.Enabled || isRunningNow || !File.Exists(tablet.Profile)) return;
-            var profile = AppSettings.Load(tablet.Profile);
             int index = monitorBox.SelectedIndex;
-            if (index < 0 || screens[index].Primary || string.IsNullOrEmpty(profile.MonitorIdentity) ||
-                screens[index].Identity != profile.MonitorIdentity) return;
-            ApplyProfile(profile);
-            TryStart(false);
+            if (working || stopping || changingMonitor || checkingSetup || index < 0 ||
+                screens[index].Primary || !screens[index].Attached) return;
+            var display = screens[index];
+            bool start = !requireDetach && knownTablet.Checked && startButton.Enabled &&
+                !isRunningNow && File.Exists(tablet.Profile);
+            if (start)
+            {
+                var profile = AppSettings.Load(tablet.Profile);
+                start = !string.IsNullOrEmpty(profile.MonitorIdentity) && display.Identity == profile.MonitorIdentity;
+                if (start) ApplyProfile(profile);
+            }
+            if (matchResolution.Checked && matchedSerial != serial && tablet.Width > 0)
+            {
+                var mode = tablet.BestMode(resolutionBox.Items.OfType<ModeInfo>(),(int)fpsBox.Value);
+                matchedSerial = serial;
+                if (mode != null && (mode.Width < mode.Height) == (tablet.Width < tablet.Height))
+                {
+                    resolutionBox.SelectedItem = mode;
+                    if (DisplayModes.GetCurrent(display.DeviceName)?.Key != mode.Key &&
+                        !await ApplySelectedResolution(serial)) return;
+                }
+                else AppendLog("No display mode matches the tablet orientation. Check Windows display settings.");
+            }
+            if (start && !token.IsCancellationRequested && startButton.Enabled && !requireDetach &&
+                monitorBox.SelectedIndex >= 0 && screens[monitorBox.SelectedIndex].Identity == display.Identity)
+                TryStart(false);
         }
         catch (Exception ex) { if (!IsDisposed) AppendLog("Tablet check failed: "+ex.Message); }
         finally
@@ -190,6 +215,20 @@ partial class MainForm
     }
 
     LiveStream Live => (engine.CurrentSession as StreamSession)?.Live;
+
+    void ResetCalibration()
+    {
+        var live = Live;
+        if (live?.CalibrationPath == null || !live.Playing || displayOnly.Checked) return;
+        if (MessageBox.Show(this,$"Clear the touch offset for this tablet at {live.Bounds.Width} × {live.Bounds.Height}?",
+            "Reset touch calibration",MessageBoxButtons.YesNo,MessageBoxIcon.Question,
+            MessageBoxDefaultButton.Button2) != DialogResult.Yes || Live != live || !live.Playing) return;
+        // Explicit zero overrides any legacy global offsets.
+        var neutral = new TouchCorrection(0,0);
+        neutral.Save(live.CalibrationPath);
+        live.Correction = neutral;
+        Notify("Touch calibration reset");
+    }
 
     void Calibrate()
     {

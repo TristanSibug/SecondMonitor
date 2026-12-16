@@ -9,8 +9,11 @@ sealed class TabletInfo
 {
     public string Serial, Model, Android, Version;
     public int Width, Height;
-    public string Profile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "SecondMonitor", "devices", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Serial))) + ".txt");
+    public static string ProfilesFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "SecondMonitor", "devices");
+    public static string ProfileFile(string serial) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(serial))) + ".txt";
+    public string Profile => Path.Combine(ProfilesFolder, ProfileFile(Serial));
 
     public static bool ValidSerial(string value) =>
         value != null && Regex.IsMatch(value, @"\A[a-zA-Z0-9._:-]{1,128}\z");
@@ -28,7 +31,7 @@ sealed class TabletInfo
         if (!System.Version.TryParse(version, out var v)) return "Check APK installation";
         if (v < new Version(1,1)) return "Update tablet APK";
         if (v.Major > 1 || v.Minor > 2) return "Newer APK • check PC updates";
-        return v.Minor < 2 ? "Update APK for pen support" : "";
+        return "";
     }
 
     public static TabletInfo Read(Func<string,CommandResult> adb, string preferred = "")
@@ -50,19 +53,26 @@ sealed class TabletInfo
         }
         string model = Query("getprop ro.product.model");
         string android = Query("getprop ro.build.version.release");
-        Match size = Regex.Match(Query("wm size"), @"(\d{2,5})x(\d{2,5})");
+        string sizes = Query("wm size");
+        const string dimensions = @"\b([0-9]{2,5})x([0-9]{2,5})\b";
+        var size = Regex.Match(sizes,@"Override size:\s*"+dimensions);
+        if (!size.Success) size = Regex.Match(sizes,dimensions);
+        var rotation = Regex.Match(Query("dumpsys input | grep SurfaceOrientation"),@"SurfaceOrientation:\s*([0-3])\b");
         string version = Regex.Match(Query("dumpsys package com.example.secondmonitor"), @"versionName=([^\s]+)").Groups[1].Value;
         int.TryParse(size.Groups[1].Value, out int w);
         int.TryParse(size.Groups[2].Value, out int h);
+        if (w is < 100 or > 16384 || h is < 100 or > 16384) w = h = 0;
+        if (rotation.Success ? rotation.Groups[1].Value is "1" or "3" : w < h) (w,h) = (h,w);
         return new TabletInfo { Serial = serial, Model = model, Android = android, Version = version,
-            Width = Math.Max(w,h), Height = Math.Min(w,h) };
+            Width = w, Height = h };
     }
 
     public ModeInfo BestMode(System.Collections.Generic.IEnumerable<ModeInfo> modes, int fps)
     {
-        if (Height == 0) return null;
+        if (Width <= 0 || Height <= 0) return null;
         return modes.Where(m => m.Height > 0 && m.Width > 0 && m.Width%2 == 0 && m.Height%2 == 0)
-            .OrderBy(m => Math.Abs(Math.Log((double)m.Width / m.Height * Height / Width)) * 4 +
+            .OrderByDescending(m => (m.Width < m.Height) == (Width < Height))
+            .ThenBy(m => Math.Abs(Math.Log((double)m.Width / m.Height * Height / Width)) * 4 +
                 Math.Abs(Math.Log((double)m.Width / Width)))
             .ThenBy(m => Math.Abs(m.Hz - fps)).FirstOrDefault();
     }

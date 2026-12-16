@@ -105,7 +105,15 @@ partial class MainForm
         panel.UpdateSample(new HealthSample(stats with { Gpu=true },null,null,null,now+9000));
         Check(panel.Summary.Contains("Capture —") && panel.Summary.Contains("Tablet —") &&
             panel.Summary.Contains("Encode + I/O —"),"No synthetic timings on GPU or older APKs");
+        form.AppendLog("[ffmpeg] startup detail");
+        form.AppendLog("[setup] Check  Encoder failed.");
+        Check(!form.useCpu.Enabled && !form.logBox.Text.Contains("startup detail") &&
+            form.logBox.Text.Contains("Use CPU"),"Recovery is visible but locked during streaming");
+        form.technicalLog.Checked = true;
+        Check(form.logBox.Text.Contains("startup detail"),"Technical details restore filtered entries");
         form.SetRunning(false);
+        Check(form.useCpu.Enabled && !form.matchResolution.Checked && !form.sendAudio.Checked,
+            "Recovery unlocks and audio and matching remain opt-in");
         Check(!panel.Visible && panel.Summary == "", "Stopping clears chart, readings and diagnostics");
         Check(inputs.All(c => c.Enabled), "Stopping unlocks advanced inputs");
         typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.Instance |

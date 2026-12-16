@@ -32,8 +32,9 @@ static class VideoPresets
         };
         if (tablet != null && tablet.Width > 0 && tablet.Height > 0 && choice != VideoPreset.HighQuality)
         {
-            target.Width = Math.Min(target.Width,tablet.Width);
-            target.Height = (int)Math.Round((double)target.Width * tablet.Height/tablet.Width);
+            double scale = Math.Min(1.0,(double)target.Width/Math.Max(tablet.Width,tablet.Height));
+            target.Width = (int)Math.Round(tablet.Width*scale);
+            target.Height = (int)Math.Round(tablet.Height*scale);
         }
         ModeInfo mode = secondary ? target?.BestMode(modes, options.Fps) : null;
         options.Resolution = mode?.Key ?? "";

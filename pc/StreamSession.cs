@@ -176,7 +176,7 @@ class StreamSession : IStreamSession
         catch (SocketException ex)
         {
             WriteLog("Could not open a local streaming port: " + ex.Message);
-            WriteLog("Is another copy of this program still running?");
+            WriteLog("Check Windows network permissions and try starting again.");
             if (timerStarted) { timeEndPeriod(1); timerStarted = false; }
             return false;
         }
@@ -273,7 +273,7 @@ class StreamSession : IStreamSession
     }
 
     // ==================================================================
-    // RunAdbReverse: runs "adb reverse tcp:7777 tcp:7777"
+    // RunAdbReverse maps Android port 7777 to the current Windows loopback port.
     // Called by automatic USB recovery, including after re-plugging the cable.
     // ==================================================================
     bool RunAdbReverse()
@@ -614,7 +614,11 @@ class StreamSession : IStreamSession
             currentFfmpeg = ffmpeg;
         }
         Interlocked.Exchange(ref lastSent,Environment.TickCount64);
+        long audioDeadline = Environment.TickCount64 + 4000;
         using var watchdog = new System.Threading.Timer(_ => {
+            if (running && settings.StreamAudio && !live.AudioOffered && live.Playing &&
+                Environment.TickCount64 >= audioDeadline && Interlocked.Exchange(ref audioDeadline,long.MaxValue) != long.MaxValue)
+                WriteLog("Audio unavailable on this APK. Install the audio-capable Android build to hear PC sound. Video will continue.");
             if (!running || Environment.TickCount64-Interlocked.Read(ref lastSent) < 8000) return;
             lock (resources)
             {
@@ -1079,6 +1083,7 @@ class StreamSession : IStreamSession
     {
         TouchInjector injector = null;
         using var pen = new TouchInjector.Pen();
+        DesktopAudio audio = null;
         bool penFallback = false;
         int calibrationFinger = -1;
         Point tap = default;
@@ -1115,6 +1120,19 @@ class StreamSession : IStreamSession
                     PutInt(ack,0,-2);
                     lock (netWriteLock) stream.Write(ack,0,4);
                     live.Negotiated = true;
+                    continue;
+                }
+                if (audio == null && AudioPacket.CanSend(settings.StreamAudio,live.Negotiated,line))
+                {
+                    live.AudioOffered = true;
+                    audio = new DesktopAudio(stream,netWriteLock,settings,WriteLog);
+                    continue;
+                }
+                if (line == "AUDIO FAILED")
+                {
+                    audio?.Dispose();
+                    audio = null;
+                    WriteLog("Tablet audio unavailable. Check the media output on Android and restart streaming.");
                     continue;
                 }
                 if (line.StartsWith("FRAME ",StringComparison.Ordinal) && int.TryParse(line.AsSpan(6),out int marker))
@@ -1237,6 +1255,7 @@ class StreamSession : IStreamSession
             // Never leave a finger or the mouse button stuck down
             if (injector != null) injector.ReleaseAll();
             if (pressed) mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+            audio?.Dispose();
         }
     }
 }

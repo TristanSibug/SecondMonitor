@@ -22,6 +22,72 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+
+Test("desktop audio needs both consent and capability, with bounded stereo samples", () =>
+{
+    Check(!AudioPacket.CanSend(false,true,"AUDIO 1") && !AudioPacket.CanSend(true,false,"AUDIO 1") &&
+        !AudioPacket.CanSend(true,true,"HELLO 1") && AudioPacket.CanSend(true,true,"AUDIO 1"),"negotiation");
+    var packet = new byte[16];
+    byte[] pcm = { 0,128,254,127 };
+    Check(AudioPacket.Encode(packet,pcm,50,500)==16 &&
+        packet.SequenceEqual(new byte[]{255,255,255,252,0,0,1,244,0,0,0,4,0,192,255,63}),"PCM gain or framing");
+    AudioPacket.Encode(packet,pcm,0,0);
+    Check(packet.Skip(12).All(x=>x==0),"mute");
+    Throws<ArgumentOutOfRangeException>(()=>AudioPacket.Encode(packet,new byte[3],100,0));
+    Throws<ArgumentOutOfRangeException>(()=>AudioPacket.Encode(packet,new byte[9604],100,0));
+    Throws<ArgumentOutOfRangeException>(()=>AudioPacket.Encode(packet,pcm,100,501));
+    Throws<ArgumentOutOfRangeException>(()=>AudioPacket.Encode(packet,pcm,101,0));
+});
+Test("tablet display override follows rotation and keeps portrait presets", () =>
+{
+    TabletInfo Read(int rotation) => TabletInfo.Inspect(a=>new CommandResult{ Started=true, ExitCode=0,
+        Output = a.Contains("wm size") ? "Physical size: 1600x2560\nOverride size: 1200x1920" :
+        a.Contains("dumpsys input") ? "SurfaceOrientation: "+rotation : "" },"tablet");
+    var portrait = Read(2);
+    Check(portrait.Width==1200 && portrait.Height==1920 && Read(3).Width==1920,"wrong rotation");
+    ModeInfo[] modes = { new(){ Width=1280,Height=800,Hz=60 },new(){ Width=800,Height=1280,Hz=60 },
+        new(){ Width=1200,Height=1920,Hz=60 } };
+    Check(VideoPresets.Apply(VideoPreset.LowLatency,new AppSettings(),modes,true,portrait)==modes[1],"portrait long side");
+    Check(portrait.BestMode(modes,60)==modes[2],"orientation mismatch");
+});
+Test("settings backup round trips opt-in controls and rejects malformed files", () =>
+{
+    var path = Path.GetTempFileName();
+    try
+    {
+        var settings = new AppSettings { StreamAudio=true, AudioDelay=350, AudioVolume=95, MatchOnConnect=true,
+            TabletSerial="ABC", MonitorIdentity="test=a", ProfileName="My tablet", Encoder="h264_qsv" };
+        File.WriteAllLines(path,settings.Export());
+        Check(AppSettings.Import(path).Export().SequenceEqual(settings.Export()),"backup");
+        foreach (var lines in new[]{settings.Export().Skip(1),settings.Export().SkipLast(1),
+            settings.Export().Append("KeyboardText=True"), settings.Export().Select(l=>l.Replace("AudioDelay=350","AudioDelay=510")),
+            settings.Export().Select(l=>l.Replace("h264_qsv","invalid"))})
+        {
+            File.WriteAllLines(path,lines);
+            Throws<InvalidDataException>(()=>AppSettings.Import(path));
+        }
+        var reset = settings.ProfileDefaults();
+        Check(reset.ProfileName=="My tablet" && reset.TabletSerial=="ABC" && reset.MonitorIdentity=="test=a" &&
+            !reset.MatchOnConnect && !reset.StreamAudio && reset.Encoder=="libx264" && settings.StreamAudio,"reset changed pairing or source");
+    }
+    finally { File.Delete(path); }
+});
+Test("activity log filters details, preserves failures and trims old messages", () =>
+{
+    var log = new ActivityLog();
+    log.Add("[ffmpeg] startup detail",false);
+    log.Add("[ffmpeg] NVENC failed",false);
+    Check(!log.Render(false).Contains("startup") && log.Render(true).Contains("startup") &&
+        log.Render(false).Contains("[Error]") && log.SuggestCpu,"filter");
+    log.DismissCpu();
+    log.Add("USB connection lost",false);
+    Check(!log.SuggestCpu && log.Render(false).Contains("[Warning]"),"recovery");
+    for (int i=0;i<1000;i++) log.Add("Test line "+i,false);
+    Check(log.Render(true).Length<=30000 && log.Render(false).Contains("line 999"),"trimming");
+    log.Clear();
+    Check(log.Render(true)=="","clear");
+});
+
 HealthSample DashboardSample(long at, int frames=60, double write=15, double? capture=3,
     double? encoder=4, TabletReading tablet=null, bool gpu=false, long missed=0)
     => new(new StreamSample(1,frames,1000000,write,.12,160,missed,8,"libx264",8000,60,gpu),
@@ -167,7 +233,7 @@ Test("preferred tablet selection is deterministic and never substitutes a differ
     var devices = TabletInfo.Devices("List of devices attached\r\na\tdevice\r\nb:5555\tdevice\r\nbad id\tdevice\noff\toffline\n");
     Check(devices.Length == 2 && TabletInfo.Select(devices,"") == null,"ambiguous selection");
     Check(TabletInfo.Select(devices,"b:5555")=="b:5555" && TabletInfo.Select(devices,"missing")==null,"wrong tablet");
-    Check(TabletInfo.Warning("1.1")!="" && TabletInfo.Warning("1.2")=="" && TabletInfo.Warning("2.0")!="","version mismatch");
+    Check(TabletInfo.Warning("1.0")!="" && TabletInfo.Warning("1.1")=="" && TabletInfo.Warning("1.2")=="" && TabletInfo.Warning("2.0")!="","version mismatch");
     Check(!TabletInfo.ValidSerial("a -s b"),"invalid serial accepted");
 });
 Test("saved tablet, calibration and startup options recover from backup", () =>

@@ -105,9 +105,7 @@ partial class MainForm
         dark.Width = 160;
         ((DashboardCheck)dark).Switch = true;
         dark.CheckedChanged += (_,_) => ChangeTheme();
-        logBox.Margin = new Padding(0,8,0,0);
-        dashboard.Controls.Add(logBox);
-        logBox.Visible = false;
+        BuildLog();
         AddHelp();
         foreach (var c in new Control[]{tools,refreshButton,applyResButton,checkSetupButton,dark})
             c.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -126,7 +124,7 @@ partial class MainForm
 
     void ShowLog(bool show)
     {
-        AnimateSection(logBox,show);
+        AnimateSection(logSection,show);
         logToggle.Expanded = show;
         logToggle.Invalidate();
     }
@@ -187,6 +185,9 @@ partial class MainForm
         gpuOutputBox.Value = profile.GpuOutputIndex;
         settings.OffsetX = profile.OffsetX;
         settings.OffsetY = profile.OffsetY;
+        sendAudio.Checked = profile.StreamAudio;
+        audioVolume.Value = profile.AudioVolume;
+        audioDelay.Value = profile.AudioDelay;
         adaptive.Checked = profile.AdaptiveRate;
         fallback.Checked = profile.AutoFallback;
         displayOnly.Checked = profile.DisplayOnly;
@@ -206,6 +207,7 @@ partial class MainForm
         UpdateMonitorControls();
         try
         {
+            if (action.StartsWith("Reset touch")) { ResetCalibration(); return; }
             if (action.StartsWith("Calibrate")) { Calibrate(); return; }
             if (action == "Test Windows touch")
             {
@@ -216,7 +218,7 @@ partial class MainForm
                 target.ShowDialog(this);
                 return;
             }
-            if (action.StartsWith("Export"))
+            if (action == "Export diagnostics…")
             {
                 using var save = new SaveFileDialog { Filter = "Text report|*.txt", FileName = "SecondMonitor-report.txt" };
                 if (save.ShowDialog(this) == DialogResult.OK)
@@ -230,6 +232,9 @@ partial class MainForm
                 return;
             }
             if (isRunningNow || checkingSetup || changingMonitor) { MessageBox.Show(this,"Stop streaming and finish setup checks first."); return; }
+            if (action == "Manage profiles…") { ManageProfiles(); return; }
+            if (action == "Export settings…") { ExportSettings(); return; }
+            if (action == "Import settings…") { ImportSettings(); return; }
             if (action == "Save settings") { ReadControlsIntoSettings(); SaveSettings(true); return; }
             if (action.StartsWith("Restore"))
             {
@@ -258,7 +263,11 @@ partial class MainForm
             if (action.StartsWith("Save"))
             {
                 ReadControlsIntoSettings();
-                SaveSettings(true,profile:t.Profile);
+                var profile = settings.Copy();
+                profile.TabletSerial = t.Serial;
+                profile.ProfileName = AppSettings.Load(t.Profile).ProfileName;
+                if (profile.ProfileName == "") profile.ProfileName = new string(t.Model.Where(c=>!char.IsControl(c)).Take(64).ToArray()).Trim();
+                SaveSettings(true,profile:t.Profile,data:profile);
             }
             if (action.StartsWith("Load"))
             {
@@ -283,7 +292,8 @@ partial class MainForm
                     "Installation failed. Check the signing certificate and version. "+result.Output.Trim());
             }
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is InvalidDataException or IOException or InvalidOperationException or UnauthorizedAccessException)
         { if (!IsDisposed) MessageBox.Show(this,e.Message); }
         finally { working = false; if (!IsDisposed) UpdateMonitorControls(); }
     }

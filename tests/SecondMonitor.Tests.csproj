@@ -9,6 +9,8 @@
     <Compile Remove="WindowsDashboard/**/*.cs" />
     <Compile Include="../pc/Performance.cs" />
     <Compile Include="../pc/Calibration.cs" />
+    <Compile Include="../pc/ActivityLog.cs" Link="ActivityLog.cs" />
+    <Compile Include="../pc/AudioPacket.cs" />
     <Compile Include="../pc/LiveStream.cs" />
     <Compile Include="../pc/StreamHealth.cs" />
     <Compile Include="../pc/TouchInjector.cs" />

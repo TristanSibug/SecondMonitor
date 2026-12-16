@@ -13,6 +13,15 @@ normal length-prefixed picture. Android echoes `FRAME <id>` when it releases
 that decoded picture for display. A skipped picture can have no acknowledgment.
 New connections always start without negotiation.
 
+For audio, the client also sends `AUDIO 1`. Only after both negotiation and
+explicit user opt-in may Windows send `-4`, delay in milliseconds (0–500),
+and payload length (4–9600 bytes, divisible by four). These three fields are
+signed big-endian 32-bit integers. The payload is interleaved stereo 48 kHz
+signed 16-bit little-endian PCM. Records share the video write lock. Stale
+audio is dropped instead of accumulating behind the decoder. `AUDIO FAILED`
+stops audio for that connection. The tablet retries on a fresh connection.
+ADB maps Android TCP 7777 to the current Windows loopback listener.
+
 ## Automated checks
 
 With .NET SDK 10 installed, run from the repository root:

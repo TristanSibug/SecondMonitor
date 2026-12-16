@@ -39,4 +39,9 @@
     <Message Importance="high" Text="Portable executable: $(PublishDir)$(PortableFileName)" />
   </Target>
 
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <EmbeddedResource Include="NAudio-LICENSE.txt" />
+    <None Update="NAudio-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Condition="'$(PublishSingleFile)' != 'true'" />
+  </ItemGroup>
 </Project>

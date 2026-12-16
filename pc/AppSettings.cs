@@ -12,6 +12,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 
 class AppSettings
 {
@@ -41,6 +42,10 @@ class AppSettings
     public bool CloseTabletOnStop = false; // close the tablet app when you press Stop or exit the program
     public VideoPreset Preset;
     public bool DisplayOnly;
+    public bool StreamAudio;
+    public int AudioVolume = 80, AudioDelay;
+    public bool MatchOnConnect;
+    public string ProfileName = "";
     public bool AutoFallback;
     public bool AdaptiveRate;
     public bool ReconnectMonitor = true;
@@ -128,6 +133,11 @@ class AppSettings
             else if (name == "TouchScreenInput" && bool.TryParse(value, out flag)) s.TouchScreenInput = flag;
             else if (name == "CloseTabletOnStop" && bool.TryParse(value, out flag)) s.CloseTabletOnStop = flag;
             else if (name == "Preset") s.Preset = VideoPresets.Parse(value);
+            else if (name == "ProfileName") s.ProfileName = value.Length <= 64 ? value : "";
+            else if (name == "StreamAudio" && bool.TryParse(value,out flag)) s.StreamAudio = flag;
+            else if (name == "AudioVolume" && int.TryParse(value,out number)) s.AudioVolume = Math.Clamp(number,0,100);
+            else if (name == "AudioDelay" && int.TryParse(value,out number)) s.AudioDelay = Math.Clamp(number,0,500);
+            else if (name == "MatchOnConnect" && bool.TryParse(value,out flag)) s.MatchOnConnect = flag;
             else if (name == "DisplayOnly" && bool.TryParse(value, out flag)) s.DisplayOnly = flag;
             else if (name == "AutoFallback" && bool.TryParse(value, out flag)) s.AutoFallback = flag;
             else if (name == "AdaptiveRate" && bool.TryParse(value, out flag)) s.AdaptiveRate = flag;
@@ -158,6 +168,70 @@ class AppSettings
         return s;
     }
 
+    internal AppSettings ProfileDefaults() => new AppSettings {
+        ProfileName = ProfileName, TabletSerial = TabletSerial, MonitorName = MonitorName,
+        MonitorIdentity = MonitorIdentity, MonitorIndex = MonitorIndex
+    };
+
+    const string ExportHeader = "Second Monitor settings v1";
+    internal string[] Export() => Lines().Prepend(ExportHeader).ToArray();
+
+    internal static AppSettings Import(string path)
+    {
+        const string error = "Invalid or unsupported settings backup. Choose an unedited Second Monitor settings export.";
+        if (new FileInfo(path).Length > 65536) throw new InvalidDataException(error);
+        var lines = File.ReadAllLines(path);
+        if (lines.FirstOrDefault() != ExportHeader || lines.Any(l=>l.Any(char.IsControl)))
+            throw new InvalidDataException(error);
+        var settings = Parse(lines);
+        // Normal startup tolerates incomplete or old files. An explicit import must be complete
+        // and round-trip without unknown keys, clamped values or invalid device identifiers.
+        if (settings == null || settings.MonitorIndex is < -1 or > 1024 ||
+            !lines.SequenceEqual(settings.Export())) throw new InvalidDataException(error);
+        return settings;
+    }
+
+    string[] Lines() => new string[]
+    {
+        "MonitorIndex=" + MonitorIndex,
+        "Encoder=" + Encoder,
+        "GpuCapture=" + GpuCapture,
+        "Fps=" + Fps,
+        "BitrateKbps=" + BitrateKbps,
+        "LowerPriority=" + LowerPriority,
+        "EncoderThreads=" + EncoderThreads,
+        "ShowFps=" + ShowFps,
+        "GpuOutputIndex=" + GpuOutputIndex,
+        "Resolution=" + Resolution,
+        "MonitorName=" + MonitorName,
+        "MonitorIdentity=" + MonitorIdentity,
+        "AutoStartStreaming=" + AutoStartStreaming,
+        "StartInTray=" + StartInTray,
+        "CloseToTray=" + CloseToTray,
+        "AutoOpenTabletApp=" + AutoOpenTabletApp,
+        "TouchScreenInput=" + TouchScreenInput,
+        "CloseTabletOnStop=" + CloseTabletOnStop,
+        "Preset=" + Preset,
+        "DisplayOnly=" + DisplayOnly,
+        "ProfileName=" + ProfileName,
+        "StreamAudio=" + StreamAudio,
+        "AudioVolume=" + AudioVolume,
+        "AudioDelay=" + AudioDelay,
+        "MatchOnConnect=" + MatchOnConnect,
+        "AutoFallback=" + AutoFallback,
+        "AdaptiveRate=" + AdaptiveRate,
+        "ReconnectMonitor=" + ReconnectMonitor,
+        "StreamOnlyAfterReconnect=" + StreamOnlyAfterReconnect,
+        "TabletSerial=" + TabletSerial,
+        "OffsetX=" + OffsetX,
+        "OffsetY=" + OffsetY,
+        "DarkTheme=" + DarkTheme,
+        "StartOnKnownTablet=" + StartOnKnownTablet,
+        "KeyboardText=" + KeyboardText,
+        "LongPressRightClick=" + LongPressRightClick,
+        "PauseAtDisplayTimeout=" + PauseAtDisplayTimeout
+    };
+
     // ------------------------------------------------------------------
     // Save: write every option into settings.txt
     // ------------------------------------------------------------------
@@ -167,43 +241,8 @@ class AppSettings
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            string[] lines = new string[]
-            {
-                "MonitorIndex=" + MonitorIndex,
-                "Encoder=" + Encoder,
-                "GpuCapture=" + GpuCapture,
-                "Fps=" + Fps,
-                "BitrateKbps=" + BitrateKbps,
-                "LowerPriority=" + LowerPriority,
-                "EncoderThreads=" + EncoderThreads,
-                "ShowFps=" + ShowFps,
-                "GpuOutputIndex=" + GpuOutputIndex,
-                "Resolution=" + Resolution,
-                "MonitorName=" + MonitorName,
-                "MonitorIdentity=" + MonitorIdentity,
-                "AutoStartStreaming=" + AutoStartStreaming,
-                "StartInTray=" + StartInTray,
-                "CloseToTray=" + CloseToTray,
-                "AutoOpenTabletApp=" + AutoOpenTabletApp,
-                "TouchScreenInput=" + TouchScreenInput,
-                "CloseTabletOnStop=" + CloseTabletOnStop,
-                "Preset=" + Preset,
-                "DisplayOnly=" + DisplayOnly,
-                "AutoFallback=" + AutoFallback,
-                "AdaptiveRate=" + AdaptiveRate,
-                "ReconnectMonitor=" + ReconnectMonitor,
-                "StreamOnlyAfterReconnect=" + StreamOnlyAfterReconnect,
-                "TabletSerial=" + TabletSerial,
-                "OffsetX=" + OffsetX,
-                "OffsetY=" + OffsetY,
-                "DarkTheme=" + DarkTheme,
-                "StartOnKnownTablet=" + StartOnKnownTablet,
-                "KeyboardText=" + KeyboardText,
-                "LongPressRightClick=" + LongPressRightClick,
-                "PauseAtDisplayTimeout=" + PauseAtDisplayTimeout
-            };
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllLines(temp, lines);
+            File.WriteAllLines(temp, Lines());
             if (File.Exists(path))
             {
                 bool valid = Parse(File.ReadAllLines(path)) != null;
