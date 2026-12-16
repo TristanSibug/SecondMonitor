@@ -42,28 +42,34 @@ partial class MainForm
     void BuildMenu()
     {
         var menu = tools.ContextMenuStrip;
-        menu.ShowItemToolTips = true;
-        menu.Padding = new Padding(4,6,4,6);
-        menu.Items.Add(devicesMenu);
-        foreach (string action in new[] { "Identify tablet", "Match tablet resolution", "Test Windows touch", "Calibrate touch…", "Reset touch calibration…",
-            "-", "Save device profile", "Load device profile", "Manage profiles…", "-", "Streaming benchmark…", "Test live stream (15 s)…", "Install bundled APK…",
-            "Export diagnostics…", "-", "Save settings", "Export settings…", "Import settings…", "Restore defaults…" })
+        void AddActions(ToolStripDropDown target, params string[] actions)
         {
-            if (action == "-") menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
-            else menu.Items.Add(action,null,async (_,_) => await ToolAction(action));
+            foreach (string action in actions)
+                target.Items.Add(action,null,async (_,_) => await ToolAction(action));
+            target.ShowItemToolTips = true;
+            target.Padding = new Padding(4,6,4,6);
+            foreach (var item in target.Items.OfType<ToolStripMenuItem>())
+                item.Padding = new Padding(12,8,12,8);
+            AddMenuHints(target);
+            target.Opening += (_,_) => UpdateToolItems(target);
         }
-        foreach (ToolStripItem item in menu.Items)
-            if (item is ToolStripMenuItem) item.Padding = new Padding(12,8,12,8);
-        string shownReason = "";
-        menu.MouseMove += (_,e) => {
-            var hover = menu.GetItemAt(e.Location);
-            string reason = hover?.Enabled == false ? hover.AccessibleDescription ?? "" : "";
-            if (shownReason == reason) return;
-            shownReason = reason;
-            if (reason == "") notification.Hide(menu);
-            else notification.Show(reason,menu,e.X+10,e.Y+18,3500);
-        };
-        menu.Closed += (_,_) => { shownReason = ""; notification.Hide(menu); };
+        void AddGroup(string name, params string[] actions)
+        {
+            var group = new ToolStripMenuItem(name) { Padding = new Padding(12,8,12,8) };
+            menu.Items.Add(group);
+            var flyout = (ToolStripDropDownMenu)group.DropDown;
+            flyout.ShowImageMargin = false;
+            AddActions(flyout,actions);
+        }
+
+        menu.Items.Add(devicesMenu);
+        AddActions(menu,"Identify tablet","Match tablet resolution","Install bundled APK…");
+        menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
+        AddGroup("Touch tools","Test Windows touch","Calibrate touch…","Reset touch calibration…");
+        AddGroup("Device profiles","Save device profile","Load device profile","Manage profiles…");
+        AddGroup("Tests and diagnostics","Streaming benchmark…","Test live stream (15 s)…","Export diagnostics…");
+        AddGroup("Settings","Save settings","Export settings…","Import settings…","Restore defaults…");
+
         menu.Opening += (_,_) => {
             while (devicesMenu.DropDownItems.Count != 0) devicesMenu.DropDownItems[0].Dispose();
             foreach (string serial in new[]{""}.Concat(devices.Append(settings.TabletSerial).Distinct().Where(x=>x!="")))
@@ -86,31 +92,51 @@ partial class MainForm
                 devicesMenu.DropDownItems.Add(entry);
             }
             devicesMenu.DropDown.Renderer = menu.Renderer;
-            foreach (ToolStripItem item in menu.Items)
-            {
-                if (item is not ToolStripMenuItem) continue;
-                string reason = item.Text switch {
-                    _ when working || checkingSetup || changingMonitor || stopping => "Wait for the current operation to finish.",
-                    "Export diagnostics…" => "",
-                    "Test live stream (15 s)…" => Live?.Playing != true ? "Start a stream and wait for video." :
-                        Live?.Trial != null ? "A live benchmark is already running." : "",
-                    "Test Windows touch" or "Calibrate touch…" or "Reset touch calibration…" => Live?.Playing != true || displayOnly.Checked ?
-                        "Start streaming with input enabled and wait for video." : "",
-                    _ when isRunningNow => "Stop streaming to change settings.",
-                    "Save settings" or "Export settings…" or "Import settings…" or "Manage profiles…" or "Restore defaults…" or "Choose tablet" => "",
-                    "Streaming benchmark…" => startButton.Enabled ? "" : startButton.AccessibleDescription,
-                    _ when tablet == null => "Connect and authorize a tablet, then choose it above.",
-                    "Match tablet resolution" when !resolutionBox.Enabled => "Select a connected secondary display.",
-                    "Load device profile" when !File.Exists(tablet.Profile) => "Save a profile for this tablet first.",
-                    "Install bundled APK…" when !File.Exists(Path.Combine(AppContext.BaseDirectory,"SecondMonitor.apk")) => "The bundled APK is missing from the program folder.",
-                    _ => ""
-                };
-                item.Enabled = reason == "";
-                item.ToolTipText = reason;
-                item.AccessibleDescription = reason;
-            }
         };
         Disposed += (_,_) => notification.Dispose();
+    }
+
+    void AddMenuHints(ToolStripDropDown menu)
+    {
+        string shownReason = "";
+        menu.MouseMove += (_,e) => {
+            var hover = menu.GetItemAt(e.Location);
+            string reason = hover?.Enabled == false ? hover.AccessibleDescription ?? "" : "";
+            if (shownReason == reason) return;
+            shownReason = reason;
+            if (reason == "") notification.Hide(menu);
+            else notification.Show(reason,menu,e.X+10,e.Y+18,3500);
+        };
+        menu.Closed += (_,_) => { shownReason = ""; notification.Hide(menu); };
+    }
+
+    void UpdateToolItems(ToolStripDropDown menu)
+    {
+        if (menu != tools.ContextMenuStrip) menu.Renderer = tools.ContextMenuStrip.Renderer;
+        foreach (ToolStripItem item in menu.Items)
+        {
+            // A flyout can contain both live and stopped actions. Check each command separately.
+            if (item is not ToolStripMenuItem command || (command != devicesMenu && command.HasDropDownItems)) continue;
+            string reason = item.Text switch {
+                _ when working || checkingSetup || changingMonitor || stopping => "Wait for the current operation to finish.",
+                "Export diagnostics…" => "",
+                "Test live stream (15 s)…" => Live?.Playing != true ? "Start a stream and wait for video." :
+                    Live?.Trial != null ? "A live benchmark is already running." : "",
+                "Test Windows touch" or "Calibrate touch…" or "Reset touch calibration…" => Live?.Playing != true || displayOnly.Checked ?
+                    "Start streaming with input enabled and wait for video." : "",
+                _ when isRunningNow => "Stop streaming to change settings.",
+                "Save settings" or "Export settings…" or "Import settings…" or "Manage profiles…" or "Restore defaults…" or "Choose tablet" => "",
+                "Streaming benchmark…" => startButton.Enabled ? "" : startButton.AccessibleDescription,
+                _ when tablet == null => "Connect and authorize a tablet, then use Choose tablet.",
+                "Match tablet resolution" when !resolutionBox.Enabled => "Select a connected secondary display.",
+                "Load device profile" when !File.Exists(tablet.Profile) => "Save a profile for this tablet first.",
+                "Install bundled APK…" when !File.Exists(Path.Combine(AppContext.BaseDirectory,"SecondMonitor.apk")) => "The bundled APK is missing from the program folder.",
+                _ => ""
+            };
+            item.Enabled = reason == "";
+            item.ToolTipText = reason;
+            item.AccessibleDescription = reason;
+        }
     }
 
     async void PollKnownTablet(object sender, EventArgs args)

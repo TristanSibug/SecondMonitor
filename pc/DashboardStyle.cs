@@ -219,6 +219,11 @@ sealed class DashboardMenu(DashboardStyle style) : ToolStripProfessionalRenderer
         if (e.Item.Selected)
             DashboardStyle.Round(e.Graphics, Rectangle.Inflate(new Rectangle(Point.Empty, e.Item.Size), -3, -1), 5, style.Secondary);
     }
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+    {
+        e.ArrowColor = style.Muted;
+        base.OnRenderArrow(e);
+    }
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         // WinForms gives padded dropdowns a text box above the row's midpoint.

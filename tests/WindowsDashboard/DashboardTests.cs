@@ -68,6 +68,23 @@ partial class MainForm
                 args.TextRectangle.Left == 12 && args.TextRectangle.Width == 190,
                 $"Menu text sits in the middle of the {height}px highlight and keeps its horizontal inset");
         }
+        var menu = form.tools.ContextMenuStrip;
+        var top = menu.Items.OfType<ToolStripMenuItem>().ToArray();
+        var groups = top.Where(item => item != form.devicesMenu && item.HasDropDownItems).ToArray();
+        Check(top.Length == 8 && groups.Length == 4 &&
+            groups.SelectMany(g => g.DropDownItems.OfType<ToolStripMenuItem>()).Select(i => i.Text).Distinct().Count() == 13,
+            "Tablet and tools keeps all commands in eight rows with four groups");
+        menu.Show(form.tools,Point.Empty);
+        foreach (var group in groups)
+        {
+            group.ShowDropDown();
+            Check(group.DropDown.Visible && group.DropDown.Renderer == menu.Renderer,group.Text+" flyout opens with the menu theme");
+            group.HideDropDown();
+        }
+        menu.Close();
+        var diagnostics = groups.Single(g => g.Text == "Tests and diagnostics").DropDownItems;
+        Check(diagnostics[2].Enabled && !diagnostics[0].Enabled && !string.IsNullOrEmpty(diagnostics[0].AccessibleDescription),
+            "Diagnostics remain available while the stopped benchmark explains why it is disabled");
         var labels = Descendants(form.advanced).OfType<Label>().ToArray();
         var inputs = Descendants(form.advanced).Where(c => c is ComboBox or NumericUpDown or CheckBox).ToArray();
         Check(labels.Length >= 9 && labels.All(l => l.Enabled && l.ForeColor == DashboardStyle.Dark.Ink),
@@ -128,6 +145,10 @@ partial class MainForm
         form.technicalLog.Checked = true;
         Check(form.logBox.Text.Contains("startup detail"),"Technical details restore filtered entries");
         form.SetRunning(false);
+        var profiles = groups.Single(g => g.Text == "Device profiles").DropDown;
+        form.UpdateToolItems(profiles);
+        Check(!profiles.Items[0].Enabled && !profiles.Items[1].Enabled && profiles.Items[2].Enabled &&
+            profiles.Renderer == menu.Renderer,"Offline profile management stays available and uses the menu theme");
         Check(form.useCpu.Enabled && !form.matchResolution.Checked && !form.sendAudio.Checked,
             "Recovery unlocks and audio and matching remain opt-in");
         Check(!panel.Visible && panel.Summary == "", "Stopping clears chart, readings and diagnostics");
