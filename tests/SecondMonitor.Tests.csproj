@@ -10,6 +10,7 @@
     <Compile Include="../pc/Performance.cs" />
     <Compile Include="../pc/Calibration.cs" />
     <Compile Include="../pc/LiveStream.cs" />
+    <Compile Include="../pc/StreamHealth.cs" />
     <Compile Include="../pc/TouchInjector.cs" />
     <Compile Include="../pc/PenInjector.cs" />
     <Compile Include="../pc/ScrollMotion.cs" />

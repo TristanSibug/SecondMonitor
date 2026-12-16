@@ -22,6 +22,61 @@ if (args.Length > 0 && args[0] == "--child")
 }
 
 int passed = 0, failed = 0;
+HealthSample DashboardSample(long at, int frames=60, double write=15, double? capture=3,
+    double? encoder=4, TabletReading tablet=null, bool gpu=false, long missed=0)
+    => new(new StreamSample(1,frames,1000000,write,.12,160,missed,8,"libx264",8000,60,gpu),
+        capture,encoder,tablet,at);
+
+Test("capture and encoder pipeline use matched frames, not USB delivery time", () =>
+{
+    FrameTiming timing = default;
+    Check(!timing.CaptureMs.HasValue && !timing.EncoderMs.HasValue,"missing observations became zero");
+    long ms = Stopwatch.Frequency/1000;
+    timing.Add(new(ms,4*ms),9*ms);
+    timing.Add(new(10*ms,15*ms),24*ms);
+    timing.Add(default,30*ms);
+    timing.Add(new(100,200),150);
+    Check(Math.Abs(timing.CaptureMs.Value-4)<.01 && Math.Abs(timing.EncoderMs.Value-7)<.01,"incorrect stage duration");
+});
+Test("dashboard avoids blaming an unavailable tablet and discards stale reports", () =>
+{
+    var live = new LiveStream(new(0,0,1280,800),null,new());
+    var health = new StreamHealth();
+    for (int i=0; i<3; i++) health.Add(DashboardSample(i*1000));
+    Check(health.Title=="PC steady" && health.Latest.Decoder==null && health.Latest.Mbps==8,"legacy statistics");
+    live.Reading = new TabletReading(new DecoderReport(1280,800,60,43,10),3000);
+    for (int i=3; i<=10; i++) health.Add(DashboardSample(i*1000,tablet:live.Reading));
+    Check(health.State==HealthState.Tablet && health.Advice.Contains("40 FPS"),"missing decoder advice");
+    health.Add(DashboardSample(11000,tablet:live.Reading));
+    Check(health.State==HealthState.Stable && health.Latest.Decoder==null,"stale decoder report");
+    Check(health.Expire(15000) && health.State==HealthState.Stalled && !health.Expire(15100),"stalled stream looked healthy");
+    health.Add(DashboardSample(16000));
+    Check(health.Count==1 && health.State==HealthState.Measuring,"history leaked across a stall");
+});
+Test("health advice requires sustained host problems and distinguishes the bottleneck", () =>
+{
+    var tablet = new TabletReading(new DecoderReport(1280,800,60,28,4),1000);
+    HealthState Diagnose(HealthSample s)
+    {
+        var health = new StreamHealth();
+        health.Add(DashboardSample(0));
+        health.Add(s);
+        health.Add(s with { At=2000 });
+        return health.State;
+    }
+    Check(Diagnose(DashboardSample(1000,30,400,15,24,tablet))==HealthState.Usb,"USB stalls misattributed");
+    Check(Diagnose(DashboardSample(1000,30,15,15,24,tablet))==HealthState.Capture,"slow capture misattributed");
+    Check(Diagnose(DashboardSample(1000,30,15,2,24,tablet))==HealthState.Encoder,"encoder delay misattributed");
+    Check(Diagnose(DashboardSample(1000,30,15,null,null,tablet,true))==HealthState.LowFps,"GPU timing invented");
+    Check(Diagnose(DashboardSample(1000,60,15,2,4,tablet))==HealthState.Tablet,"slow tablet not detected");
+    Check(Diagnose(DashboardSample(1000,60,15,2,4,null,false,6))==HealthState.LowFps,"misses ignored");
+    var stable = new StreamHealth();
+    for (int i=0;i<40;i++) stable.Add(DashboardSample(i*1000,write:i==38?600:5));
+    Check(stable.State==HealthState.Stable && stable.Count==30 && stable.Recent(29).At==10000,"spike or history overflow");
+    stable.Clear();
+    Check(stable.Count==0 && stable.Latest==null,"stale samples after Stop");
+});
+
 Test("startup migration streams on reconnect without enabling launches on attached screens", () =>
 {
     string path = Path.GetTempFileName();
@@ -1063,7 +1118,7 @@ sealed class FakeSession(string serial) : IStreamSession
 {
     public event Action<string> Log;
     public event Action<string> Status { add { } remove { } }
-    public event Action<string> Stats { add { } remove { } }
+    public event Action<HealthSample> Stats { add { } remove { } }
     public string DeviceSerial { get; set; } = serial;
     public bool StartResult = true, ClosedTablet;
     public int Stops, DisplayChanges, ShutdownPreparations;

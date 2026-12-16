@@ -50,7 +50,7 @@ class StreamSession : IStreamSession
     public event Action<string> Log;     // lines for the log box
     public event Action<string> Status;  // short status text ("Waiting for the tablet...")
     public event Action<DecoderReport> ReportDecoder;
-    public event Action<string> Stats;   // the FPS text
+    public event Action<HealthSample> Stats;   // optional live dashboard
 
     // ------------------------------------------------------------------
     // Windows functions we borrow from user32.dll / winmm.dll
@@ -109,7 +109,7 @@ class StreamSession : IStreamSession
     // Timing for the dashboard and live benchmark (standard capture only).
     // The capture thread writes down the time each screenshot started; the sending thread
     // reads them back when that picture has been sent, and so measures how long the PC took.
-    readonly ConcurrentQueue<long> frameStamps = new ConcurrentQueue<long>();
+    readonly ConcurrentQueue<CaptureStamp> frameStamps = new();
 
     // ==================================================================
     // Small helpers to send messages to the window
@@ -447,7 +447,6 @@ class StreamSession : IStreamSession
     readonly StreamRecovery recovery = new();
     int maxBitrate;
     readonly RateControl rate = new();
-    volatile string decoderStats = "";
     long skippedCaptures;
     volatile bool delivered;
     long lastSent;
@@ -567,7 +566,6 @@ class StreamSession : IStreamSession
 
         var live = new LiveStream(monitorBounds,deviceSerial,settings);
         Live = live;
-        decoderStats = "";
         var touch = new Thread(() => {
             ReadTouchLoop(net,live);
             lock (resources)
@@ -872,8 +870,7 @@ class StreamSession : IStreamSession
         Stopwatch reportTimer = Stopwatch.StartNew();
 
         // Forget stamps left over from an earlier connection
-        long oldStamp;
-        while (frameStamps.TryDequeue(out oldStamp)) { }
+        frameStamps.Clear();
 
         try
         {
@@ -893,7 +890,7 @@ class StreamSession : IStreamSession
                 graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
 
                 long shotDone = Stopwatch.GetTimestamp(); // for the timing test
-                if (timing || live.Trial != null) frameStamps.Enqueue(frameStart); // the sending thread will match this to the picture
+                if (timing || live.Trial != null) frameStamps.Enqueue(new(frameStart,shotDone)); // the sending thread will match this to the picture
 
                 // (d) Give the frame to ffmpeg. If ffmpeg is busy this waits, which
                 // naturally slows us down to the speed of the encoder.
@@ -971,6 +968,7 @@ class StreamSession : IStreamSession
             long started = Stopwatch.GetTimestamp(), blocked = 0, bytes = 0, totalPc = 0;
             long missed = Interlocked.Read(ref skippedCaptures);
             int count = 0, timed = 0, pictureSize;
+            FrameTiming timing = default;
             bool first = true;
             while ((pictureSize = frames.ReadInto(ref buffer,12)) != 0)
             {
@@ -981,6 +979,7 @@ class StreamSession : IStreamSession
                     measure = settings.ShowFps || trial != null;
                     if (measure) cpu = Cpu();
                     started = Stopwatch.GetTimestamp();
+                    timing = default;
                     count = timed = 0;
                     blocked = bytes = totalPc = 0;
                     missed = Interlocked.Read(ref skippedCaptures);
@@ -989,7 +988,11 @@ class StreamSession : IStreamSession
                 if (!settings.GpuCapture && measure)
                 {
                     while (frameStamps.Count > 20) frameStamps.TryDequeue(out _);
-                    frameStamps.TryDequeue(out capture);
+                    if (frameStamps.TryDequeue(out var stamp))
+                    {
+                        capture = stamp.Start;
+                        timing.Add(stamp,Stopwatch.GetTimestamp());
+                    }
                 }
                 PutInt(buffer,8,pictureSize);
                 long before = Stopwatch.GetTimestamp();
@@ -1030,15 +1033,14 @@ class StreamSession : IStreamSession
                     long memory = (host.WorkingSet64+ffmpeg.WorkingSet64)/1048576;
                     long skipped = Interlocked.Read(ref skippedCaptures);
                     double pc = totalPc*1000.0/Stopwatch.Frequency/Math.Max(1,timed);
-                    trial?.Record(new StreamSample(seconds,count,bytes,writeMs,load,memory,skipped-missed,
-                        pc,settings.Encoder,settings.BitrateKbps,settings.Fps,settings.GpuCapture));
+                    var sample = new StreamSample(seconds,count,bytes,writeMs,load,memory,skipped-missed,
+                        pc,settings.Encoder,settings.BitrateKbps,settings.Fps,settings.GpuCapture);
+                    trial?.Record(sample);
                     missed = skipped;
                     if (settings.ShowFps)
-                    {
-                        string timing = timed > 0 ? $"PC to send {pc:F1} ms" : "GPU capture";
-                        Stats?.Invoke($"{count/seconds:F1} FPS  •  {bytes*8/seconds/1e6:F1} Mbps  •  USB write {writeMs:F0} ms  •  CPU {load:P0}  •  {memory} MB\n"+
-                            $"{settings.Encoder} • {timing} • {skipped} missed  {decoderStats}");
-                    }
+                        Stats?.Invoke(new HealthSample(sample,timing.CaptureMs,timing.EncoderMs,
+                            live.Reading,Environment.TickCount64));
+                    timing = default;
                 }
                 if (settings.AdaptiveRate)
                 {
@@ -1125,8 +1127,7 @@ class StreamSession : IStreamSession
                     if (DecoderReport.Parse(line,out var report) && report.Width == live.Bounds.Width && report.Height == live.Bounds.Height)
                     {
                         live.Trial?.Decoder(report);
-                        int recommended = report.Recommended(settings.Fps);
-                        decoderStats = $"Tablet {report.Rendered} FPS • try {recommended}";
+                        if (settings.ShowFps) live.Reading = new TabletReading(report,Environment.TickCount64);
                         ReportDecoder?.Invoke(report);
                     }
                     else WriteLog("Unrecognized tablet capability report. Check PC and APK versions.");

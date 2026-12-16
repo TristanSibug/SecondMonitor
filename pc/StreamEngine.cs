@@ -13,7 +13,7 @@ sealed class StreamEngine
     string lastSerial;
     public event Action<string> Log;
     public event Action<string> Status;
-    public event Action<string> Stats;
+    public event Action<HealthSample> Stats;
 
     public StreamEngine(Func<string, IStreamSession> createSession) { this.createSession = createSession; }
     public IStreamSession CurrentSession => session;
@@ -98,7 +98,7 @@ sealed class StreamEngine
 
     void ShowDisplayPaused()
     {
-        Stats?.Invoke("");
+        Stats?.Invoke(null);
         Status?.Invoke("Paused while the Windows display is off");
     }
 

@@ -291,9 +291,18 @@ values in place. Existing settings load as Custom until you pick a preset.
   and sampled frame acknowledgment times. These include the return trip.
   Standard capture starts timing at the screenshot. GPU capture starts at
   encoded output. Neither measurement includes physical screen scanout.
-- **Advanced settings → Streaming → Live performance dashboard** shows the
-  ongoing figures below the action buttons. Enable it before starting a stream.
-  The live test works even with this dashboard turned off.
+- Enable **Advanced settings → Streaming → Live performance dashboard** before
+  starting a stream. Below the buttons, a chart compares the last 30 samples of
+  PC output (blue) and tablet FPS (dashed teal). The panel suggests a change
+  when it detects persistent congestion, slow capture, encoding delays or a
+  tablet limit. Hover over any measurement for its meaning. Suggestions never
+  change settings automatically.
+- **Encode + I/O** measures from the completed screenshot to the encoded packet,
+  including FFmpeg queues and pipe transfers. GPU capture handles both stages
+  inside FFmpeg, so separate timings and missed capture slots are unavailable.
+  A dash means no measurement. Tablet FPS and skips require recent decoder
+  reports from the development APK. The 15-second test also works with the
+  dashboard disabled.
 - **Calibrate touch** works during a stream with input enabled. Tap the five
   circles on the tablet and confirm the proposed correction in Windows.
   Calibration is saved separately for each tablet and resolution. This corrects

@@ -84,7 +84,29 @@ partial class MainForm
             form.threadsBox.AccessibleName == "CPU threads (0 = auto)", "Preserved setting labels");
         Check(original == DashboardStyle.Dark.Monitor.ToArgb() && LeftDisplayColor() == original,
             "Monitor diagram survives a scroll away and back");
+        var panel = form.performance;
+        Check(!panel.Visible,"Performance stays hidden until a stream reports");
+        long now = Environment.TickCount64;
+        var stats = new StreamSample(1,60,1000000,12,.1,123,0,9,"libx264",8000,60,false);
+        var reading = new TabletReading(new DecoderReport(1280,800,60,58,1),now);
+        for (int i=0;i<4;i++) panel.UpdateSample(new HealthSample(stats,3,5,reading,now+i*1000));
+        Check(panel.Visible && panel.Summary.Contains("Tablet 58 FPS") && panel.Summary.Contains("Smooth") &&
+            panel.Summary.Contains("Tablet skips 1"),"Live report includes distinct PC and tablet readings");
+        foreach (var palette in new[] {DashboardStyle.Light,DashboardStyle.Dark})
+        {
+            panel.Style = palette;
+            using var image = new Bitmap(panel.Width,panel.Height);
+            panel.DrawToBitmap(image,panel.ClientRectangle);
+            Check(image.GetPixel(panel.LogicalToDeviceUnits(8),panel.Height/2).ToArgb()==palette.Surface.ToArgb(),
+                "Performance dashboard uses the selected theme");
+        }
+        panel.CheckFreshness(now+8000);
+        Check(panel.Summary.Contains("Waiting for frames") && !panel.Summary.Contains("58 FPS"),"Stall clears obsolete rates");
+        panel.UpdateSample(new HealthSample(stats with { Gpu=true },null,null,null,now+9000));
+        Check(panel.Summary.Contains("Capture —") && panel.Summary.Contains("Tablet —") &&
+            panel.Summary.Contains("Encode + I/O —"),"No synthetic timings on GPU or older APKs");
         form.SetRunning(false);
+        Check(!panel.Visible && panel.Summary == "", "Stopping clears chart, readings and diagnostics");
         Check(inputs.All(c => c.Enabled), "Stopping unlocks advanced inputs");
         typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic).Invoke(map,new object[] {

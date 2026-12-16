@@ -12,7 +12,7 @@ interface IStreamSession
 {
     event Action<string> Log;
     event Action<string> Status;
-    event Action<string> Stats;
+    event Action<HealthSample> Stats;
     string DeviceSerial { get; }
     bool Start(AppSettings settings, MonitorTarget screen);
     void Stop();

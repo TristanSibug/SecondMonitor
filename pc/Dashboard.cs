@@ -88,11 +88,7 @@ partial class MainForm
         dashboard.Controls.Add(advanced);
         advanced.Visible = false;
         dashboard.Controls.Add(actionsRow);
-        statsLabel.Size = new Size(544,52);
-        statsLabel.Margin = new Padding(0,10,0,0);
-        statsLabel.Visible = false;
-        statsLabel.TextChanged += (_,_) => statsLabel.Visible = statsLabel.Text.Length != 0;
-        dashboard.Controls.Add(statsLabel);
+        dashboard.Controls.Add(performance);
         setupList.Margin = new Padding(0,10,0,0);
         dashboard.Controls.Add(setupList);
         startButton.Click += (_,_) => setupList.Visible = false;
@@ -166,7 +162,8 @@ partial class MainForm
         Apply(dashboard);
         rail.Invalidate();
         UpdateMap();
-        tabletLabel.ForeColor = statsLabel.ForeColor = style.Muted;
+        tabletLabel.ForeColor = style.Muted;
+        performance.Style = style;
         if (darkness == 0 || darkness == 1)
         {
             tools.ContextMenuStrip.Renderer = new DashboardMenu(style);
@@ -227,7 +224,7 @@ partial class MainForm
                     // Export fixed diagnostic summaries only. Raw tool output may contain paths and serials.
                     var findings = setupList.Items.Cast<string>().Where(x=>x.StartsWith("OK  ") || x.StartsWith("Check  "));
                     File.WriteAllLines(save.FileName,new[]{ "Second Monitor "+AppUpdates.VersionLabel, Environment.OSVersion.ToString(),
-                        statusLabel.Text, statsLabel.Text, encoderBox.Text, captureBox.Text, fpsBox.Value+" FPS",
+                        statusLabel.Text, performance.Summary, encoderBox.Text, captureBox.Text, fpsBox.Value+" FPS",
                         bitrateBox.Value+" kbit/s", "Displays: "+screens.Length, "Input: "+(displayOnly.Checked?"Disabled":touchCheck.Checked?"Touch":"Mouse") }.Concat(findings));
                 }
                 return;

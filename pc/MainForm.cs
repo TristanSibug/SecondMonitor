@@ -68,7 +68,8 @@ partial class MainForm : Form
     bool changingMonitor;
     bool stopping;
     Label statusLabel;
-    Label statsLabel;
+    readonly PerformancePanel performance = new();
+    bool revealPerformance;
     TextBox logBox;               // the big text area at the bottom
 
     // The little icon near the clock (system tray)
@@ -172,9 +173,16 @@ partial class MainForm : Form
             bool streaming = message == "Tablet connected - streaming";
             statusLabel.Text = streaming ? LiveStatus : message;
             trayIcon.Text = "Second Monitor • " + message;
-            if (!streaming) statsLabel.Text = "";
+            if (!streaming) performance.Reset();
         });
-        engine.Stats += delegate (string message) { RunOnUi(delegate { statsLabel.Text = message; }); };
+        engine.Stats += sample => RunOnUi(() => {
+            if (sample == null) { performance.Reset(); return; }
+            if (!isRunningNow || Live?.Playing != true) return;
+            bool reveal = revealPerformance && Visible && WindowState != FormWindowState.Minimized;
+            revealPerformance = false;
+            performance.UpdateSample(sample);
+            if (reveal) Reveal(performance);
+        });
 
         FormClosing += OnFormClosing;
         displayChangedHandler = delegate { RunOnUi(delegate { engine.DisplayChanged(); RefreshMonitors(); }); };
@@ -201,6 +209,7 @@ partial class MainForm : Form
             }
         };
         showTimer.Tick += PollKnownTablet;
+        showTimer.Tick += (_,_) => performance.CheckFreshness(Environment.TickCount64);
         showTimer.Start();
 
         // Make sure the window's handle exists even if the window stays hidden,
@@ -330,8 +339,6 @@ partial class MainForm : Form
         actionsRow.Controls.Add(checkSetupButton);
 
         statusLabel = new Label { Text = "Stopped", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        statsLabel = new Label();
-        statsLabel.Text = "";
 
         logBox = new TextBox();
         logBox.Multiline = true;
@@ -936,6 +943,8 @@ partial class MainForm : Form
     // ==================================================================
     void SetRunning(bool isRunning)
     {
+        // Reveal once per Start, never drag the page back after a cable reconnect.
+        if (!isRunningNow && isRunning) revealPerformance = showFpsCheck.Checked;
         isRunningNow = isRunning;
         startButton.Visible = !isRunning;
         stopButton.Visible = isRunning;
@@ -949,7 +958,7 @@ partial class MainForm : Form
         stopButton.Enabled = isRunning;
         UpdateMonitorControls();
 
-        if (!isRunning) { statsLabel.Text = ""; nextPoll = 0; }
+        if (!isRunning) { performance.Reset(); nextPoll = 0; }
     }
 
     // Disabling the whole panel makes Windows paint even the headings and

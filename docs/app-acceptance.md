@@ -18,7 +18,11 @@ signing identity. Never silently remove an installed APK to force an upgrade.
   is detected as disconnected before reconnecting.
 - Under **Advanced settings → Streaming**, enable **Live performance dashboard**
   before starting to see throughput below the buttons and detailed timings in
-  **Activity log**. With adaptive bitrate on, induce sustained congestion.
+  **Activity log**. Confirm that the chart clears on Stop, that stale tablet
+  reports expire and that the GPU path shows dashes for unmeasured timings.
+  On Standard capture, **Encode + I/O** includes the FFmpeg pipes and buffering.
+  Compare PC misses per sample with tablet skips per decoder report separately.
+  With adaptive bitrate on, induce sustained congestion.
   Confirm the new rate appears in the log while the same USB socket and input
   stream remain active. Watch for a brief pause and verify clean video afterwards.
 - Compare **Streaming benchmark** while stopped with **Test live stream (15 s)**

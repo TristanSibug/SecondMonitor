@@ -13,6 +13,7 @@ sealed class LiveStream
     public volatile Action<Point> RawTap;
     public volatile bool Playing, Negotiated;
     public volatile LiveTrial Trial;
+    public volatile TabletReading Reading;
     public int Sequence;
 
     public LiveStream(Rectangle bounds,string serial,AppSettings settings)
