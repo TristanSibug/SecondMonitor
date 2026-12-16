@@ -1,4 +1,4 @@
-<p align="center"><img src="Logo.png" width="180"></p>
+<p align="center"><img src="Logo.png" width="128" alt="Second Monitor logo"></p>
 <h1 align="center">Second Monitor</h1>
 
 <p align="center">
@@ -22,6 +22,7 @@
   <a href="#use">Use</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
   <a href="#options">Options</a> &middot;
+  <a href="#tablet-audio">Audio</a> &middot;
   <a href="#build-from-source">Build</a> &middot;
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
@@ -31,13 +32,21 @@ scroll with a finger, pinch to zoom or switch to mouse input for older Windows
 apps. Everything travels over a USB data cable. There’s no account, subscription
 or time limit.
 
-[Download the Windows installer](../../releases) for the PC app. It can also
-install the Android app over USB.
-If you prefer the portable EXE, check [what you need](#what-you-need) first.
+[Download the Windows installer](../../releases). **Windows v1.6.0** includes
+the **Android v1.2** app and can install it on your tablet over USB.
+Update both apps for [tablet audio](#tablet-audio), pen pressure on supported
+devices and [tablet FPS](#performance-and-diagnostics). If you prefer the
+portable EXE, check [what you need](#what-you-need) first.
 
-This branch builds **Windows v1.6.0** and **Android v1.2**. The installer still
-ships Android v1.1, which works for video and touch. For audio, pen pressure or tablet FPS
-reporting, [build both apps from source](#build-from-source).
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/windows-dark.png">
+    <img src="docs/screenshots/windows-light.png" width="500" alt="Second Monitor v1.6.0 streaming display 1 to an Android tablet at 1280 × 800 with a target of 60 FPS">
+  </picture>
+  <br>
+  <a href="docs/screenshots/windows-light.png">Light theme</a> &middot;
+  <a href="docs/screenshots/windows-dark.png">Dark theme</a>
+</p>
 
 ## Install
 
@@ -53,17 +62,23 @@ installer and display driver.
    times. Open **Developer options** and enable **USB debugging**.
 3. Connect the unlocked tablet. Tap **Allow** when Android asks about USB
    debugging. Choose **Always allow** only on a PC you trust.
-4. If you need the Android app, select **Install tablet app over USB** on
-   Setup’s last page. You can also run **Install tablet app (USB)** from the
+4. Select **Install or update the tablet app over USB** on the last page of
+   Setup. You can also run **Install tablet app (USB)** from the Windows
    Start menu later.
 5. Open **Second Monitor** from the Start menu or desktop shortcut.
 
 ### Updating
 
-Right-click the Second Monitor icon by the Windows clock. **New update
-available** opens the release page when there’s a newer Windows build.
-Select **Exit** before updating. Closing the window can leave the old copy
-running in the tray. Check the title bar for the version you opened.
+Right-click the Second Monitor icon by the Windows clock. If you see **New
+update available**, select it to open the release page. Choose **Exit** from
+the tray menu before running Setup. Closing the window can leave the old copy
+running in the tray. Check the title bar for the Windows version after
+reopening the app.
+
+Leave the tablet app installed. Connect and unlock the tablet, then select
+**Install or update the tablet app over USB** in Setup. To check the installed
+version, open **Tablet and tools > Identify tablet** in the Windows app.
+Android v1.1 still works for video and touch.
 
 ### What you need
 
@@ -99,13 +114,6 @@ when it finds your authorized tablet. Unlock the tablet if the app starts
 behind the lock screen. If you have several devices plugged in, use **Tablet
 and tools > Choose tablet**. Automatic selection works with one authorized
 device at a time.
-
-<details>
-<summary>Screenshot of the Windows v1.5.3 controls</summary>
-
-<p align="center"><img src="UI.png" width="480" alt="Second Monitor v1.5.3 for Windows while streaming to a connected tablet"></p>
-
-</details>
 
 ### Stop or disconnect?
 
@@ -146,6 +154,18 @@ the new dimensions. If the display disappears, the app waits for it to return.
 The main window has the display, resolution, frame rate and quality controls.
 Open **Advanced settings** for capture, encoding, input, startup and audio.
 The **Dark theme** switch sits next to **Activity log**.
+
+<details>
+<summary>View advanced settings</summary>
+
+<p align="center">
+  <img src="docs/screenshots/advanced-settings.png" width="594" alt="Advanced settings with GPU capture, the libx264 encoder, the live performance dashboard and Windows touch gestures enabled">
+</p>
+
+Scroll down for **Tablet app and power**, **Display connection** and
+**Tablet audio**.
+
+</details>
 
 ### Quality presets
 
@@ -200,7 +220,7 @@ AMD AMF, Intel QSV and NVIDIA NVENC can take encoding work off the CPU.
 | Install bundled APK | Install the tablet app that came with the Windows installer over USB. |
 | Touch tools | Test Windows touch, calibrate it or reset a correction. |
 | Device profiles | Save or load a tablet’s settings and manage saved profiles. |
-| Tests and diagnostics | Compare encoders, test the live stream or export a diagnostic report. |
+| Tests and diagnostics | Compare encoders, test the live stream, inspect timings or export a report. |
 | Settings | Save, export, import or reset the Windows app’s preferences. |
 
 **Device profiles** remember video, input, audio and touch offsets. You can
@@ -242,8 +262,7 @@ keyboard to PC** on Windows. Only enable this on a tablet you trust.
 
 ### Tablet audio
 
-You need Windows v1.6.0 and an audio-capable Android v1.2 build. The bundled
-v1.1 APK and earlier development builds still stream video without audio.
+Use Windows v1.6.0 and Android v1.2 together for audio.
 
 With streaming stopped, open **Advanced settings > Tablet audio** and turn on
 **Play PC audio on tablet**. Click **Start streaming**. You’ll hear everything
@@ -289,24 +308,41 @@ menu. Move a window around or play a video while the test runs. You’ll get
 frame rates, throughput, USB write time, CPU and memory use, missed captures
 and suggested settings. The test works with the dashboard turned off.
 
+To watch frame rates while you work, turn on **Advanced settings > Streaming >
+Live performance dashboard** before you start streaming. The panel appears
+below the streaming controls.
+
 <details>
-<summary>Reading the live performance dashboard</summary>
+<summary>How to read the live dashboard</summary>
 
-Enable **Advanced settings > Streaming > Live performance dashboard** before
-starting. The chart shows the last 30 samples. Blue tracks PC output and the
-dashed teal line tracks tablet FPS. Hover over a measurement for details.
-The dashboard suggests changes when it detects a persistent slowdown. You
-choose whether to make them.
+<p align="center">
+  <img src="docs/screenshots/live-performance.png" width="594" alt="Tablet audio controls above a live stream showing 61.3 PC FPS and 60 tablet FPS with a target of 60 FPS">
+</p>
 
-**Encode + I/O** runs from the completed screenshot to the encoded packet,
-including the FFmpeg pipes and queues. GPU capture combines both stages inside
-FFmpeg, so separate capture and encoding times and missed capture slots are
-unavailable. A dash means there’s no measurement.
+The chart shows the last 30 samples. Blue tracks frames sent by the PC.
+The dashed teal line tracks frames the tablet sends to its display. In
+this example, the tablet is keeping up with the 60 FPS target. If the
+stream slows down for several samples, the dashboard suggests what to change.
 
-Tablet FPS and skips need recent reports from Android v1.2. During a live
-test, the tablet also acknowledges sampled frames. Timing starts at the
-screenshot for Standard capture and at encoded output for GPU capture. It
-includes the return trip to the PC and excludes physical screen scanout.
+The panel also shows bitrate, CPU and memory use. **Tablet FPS** and
+**Skipped frames** appear when Android v1.2 sends a recent report.
+The percentage shows how many decoded frames the tablet skipped during
+that interval. The ≈ symbol marks an estimate. Hover over a reading for
+details.
+
+Open **Tablet and tools > Tests and diagnostics > Stream details** for the
+latest timings. **USB write** measures how long the PC takes to pass a frame
+to the local ADB connection. It excludes cable transit, decoding and display
+time. Values below a tenth of a millisecond appear as `<0.1 ms`.
+
+With Standard capture, **Encode + I/O** includes the time spent in FFmpeg’s
+pipes and queues. GPU capture runs inside FFmpeg, so separate capture and
+encoding times and missed capture counts are unavailable.
+
+During the 15-second live test, Android v1.2 also acknowledges sampled frames.
+Timing starts at the screenshot for Standard capture and at encoded output for
+GPU capture. It includes the return trip to the PC and excludes physical
+screen scanout.
 
 </details>
 
@@ -382,14 +418,31 @@ Bundles or APKs > Build APK(s)**. If you rename the Android package, update
 
 ### Windows installer
 
-1. Run `build-exe.bat` to populate `app\`.
-2. Copy the released tablet APK to `installer\SecondMonitor.apk`.
-3. Install [Inno Setup 7](https://jrsoftware.org/isinfo.php) or newer, then run `build-installer.bat`.
-4. Find the x64 installer at `installer\output\SecondMonitorSetup-<version>.exe`.
+For a release, use the Windows and Android build tools above and install
+[Inno Setup 7](https://jrsoftware.org/isinfo.php). Run `build-installer.bat`
+from the repository root on the PC with the original Android signing key.
+It builds both apps, checks the APK and bundles it into Setup. You don’t
+need to run the other scripts or copy and rename an APK.
 
-The script checks the standard Inno Setup 7 folders and PATH. For a custom
-compiler location, set `ISCC` to the full path of `ISCC.exe`. Only the person
-building the installer needs Inno Setup.
+The builder checks the Android package, version and signing certificate.
+It stops if debugging is enabled or the certificate differs from the one
+used for Android v1.1. Keep the original keystore private and backed up.
+For development with your own key, use [the debug build](#android-app).
+
+After a successful build, look in `installer\output` for the three release files.
+
+| File | Contents |
+|---|---|
+| `SecondMonitorSetup-1.6.0.exe` | Windows installer with the tablet app and USB installer |
+| `SecondMonitor-1.6.0.exe` | Portable Windows app |
+| `SecondMonitor-1.2.apk` | Signed Android release with debugging disabled |
+
+The script looks in the standard Inno Setup 7 folders and on PATH. For a
+custom location, set `ISCC` to the full path of `ISCC.exe`. Only the person
+building Setup needs Inno Setup.
+
+The downloadable GitHub Actions compatibility build uses the
+older Android v1.1 APK. Use the local build for release files.
 
 ### Personal offline package for Windows x64
 
@@ -425,8 +478,8 @@ does not publish the offline package.
 - Streaming requires Windows and a USB connection with debugging enabled.
 - Apps without touch support may handle taps but ignore swipes. Windows blocks
   touch in elevated apps unless Second Monitor also runs as administrator.
-- The Windows installer includes Android v1.1. See [Android app](#android-app)
-  for details about testing v1.2.
+- Use one tablet at a time. If several are connected, select one under
+  **Tablet and tools > Choose tablet**.
 
 ## Troubleshooting
 
@@ -458,7 +511,7 @@ or NVIDIA encoding. Reports from other hardware are welcome.
 
 See the [validation guide](docs/validation.md) for automated checks and the
 Windows and tablet checklist. The [next-week shortlist](docs/next-week.md)
-and [deferred ideas](docs/backlog.md) track future work.
+and [backlog](docs/backlog.md) track future work.
 
 ## Credits
 
