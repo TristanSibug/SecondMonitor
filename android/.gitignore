@@ -1,5 +1,7 @@
 *.iml
 .gradle
+# Let the Gradle wrapper use the developer's selected JDK.
+**/gradle/gradle-daemon-jvm.properties
 /local.properties
 /.idea/caches
 /.idea/libraries

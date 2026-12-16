@@ -442,9 +442,18 @@ For a custom or portable compiler location, set `ISCC` to the full path of `ISCC
 The installer script requires Inno Setup 7 or newer and builds a native x64 setup executable.
 End users do not need Inno Setup installed.
 
-**Tablet app:** open the Android project in Android Studio (Java, minSdk 21, package
-`com.example.secondmonitor`) and use **Build > Generate App Bundles or APKs > Build APK(s)**.
-The APK filename includes the Android version. Debug builds also include `-debug`.
+**Tablet app on Windows** — Install Android Studio and use its SDK Manager to
+install Android SDK Platform 37 and Build-Tools 36.0.0. Double-click
+`build-apk.bat` in the repository root or run `.\build-apk.bat` in PowerShell.
+The script checks for a full JDK with `javac.exe` and `jlink.exe` and prints the
+APK path under `android\app\build\outputs\apk\debug\`. If Android Studio is in
+a custom location, set `JAVA_HOME` to its `jbr` directory or a full JDK 21.
+For a custom SDK location, set `ANDROID_HOME` to the SDK directory.
+
+Alternatively, open the `android` folder in Android Studio and use **Build >
+Generate App Bundles or APKs > Build APK(s)**. The debug APK uses your local
+debug signing key. Android requires the same signing key to update an existing
+installation without losing its data.
 
 ## Known limitations
 

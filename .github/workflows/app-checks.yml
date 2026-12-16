@@ -2,14 +2,31 @@ name: App checks
 on:
   workflow_dispatch:
   push:
-    paths: ['pc/**', 'tests/**', 'android/**', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
+    paths: ['pc/**', 'tests/**', 'android/**', 'build-apk.bat', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
   pull_request:
-    paths: ['pc/**', 'tests/**', 'android/**', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
+    paths: ['pc/**', 'tests/**', 'android/**', 'build-apk.bat', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
 
 permissions:
   contents: read
 
 jobs:
+  windows-apk:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build the debug APK with an incomplete editor runtime on JAVA_HOME
+        shell: cmd
+        run: |
+          set "JAVA_HOME=%RUNNER_TEMP%\Editor runtime"
+          mkdir "%JAVA_HOME%\bin"
+          copy "%JAVA_HOME_21_X64%\bin\java.exe" "%JAVA_HOME%\bin\java.exe"
+          call build-apk.bat --no-pause
+          if errorlevel 1 exit /b 1
+          if not exist "android\app\build\outputs\apk\debug\SecondMonitor-*-debug.apk" exit /b 1
+
   app:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
