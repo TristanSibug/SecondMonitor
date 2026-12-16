@@ -409,7 +409,7 @@ does not publish the offline package.
 **PC program** (needs the .NET 10 SDK):
 
 ```
-build-exe.bat           builds the app folder; needs no downloads
+build-exe.bat           builds the app folder
 build-single-file.bat   builds app-single\SecondMonitor-local.exe
 ```
 
@@ -420,7 +420,9 @@ together, for example in a zip). Both builds require the .NET 10 Desktop Runtime
 
 1. Right-click Second Monitor in the Windows notification area and choose **Exit**.
    Closing the window can leave the old version running in the tray.
-2. Run `build-exe.bat` or `build-single-file.bat` from the checkout. NuGet may need internet access.
+2. Run `build-exe.bat` or `build-single-file.bat` from the checkout. Both scripts
+   restore missing packages, including NAudio for tablet audio, from NuGet.org.
+   The first build requires internet access unless the packages are cached.
 3. After a successful build, open `app\SecondMonitor.exe` or `app-single\SecondMonitor-local.exe`, respectively. Look for
    **Local build** and an eight-character build ID in the title, plus **Quality**
    and **Advanced settings** in the dashboard. If you have Start hidden enabled,
@@ -468,6 +470,11 @@ Development checks and a Windows/tablet validation checklist are documented in
 
 ## Troubleshooting
 
+- **NU1100 for NAudio.Wasapi during a Windows build** — Pull the latest checkout,
+  including `NuGet.Config` in the repository root. Run `dotnet nuget list source`
+  there and check that `https://api.nuget.org/v3/index.json` is enabled and
+  reachable. Run the build script again. Package restore happens before the
+  EXE is written. The repository configuration applies only to this checkout.
 - **The old buttons still appear after updating:** exit Second Monitor using
   its tray menu, then launch the updated executable. Opening another copy
   brings the existing instance forward instead of replacing it.

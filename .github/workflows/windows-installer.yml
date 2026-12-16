@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/windows-installer.yml
+      - NuGet.Config
       - build-exe.bat
       - build-single-file.bat
       - pc/**
@@ -37,13 +38,16 @@ jobs:
       - name: Test dashboard rendering and settings while streaming
         run: dotnet run --project tests/WindowsDashboard -c Release
 
-      - name: Build both local Windows packages
+      - name: Build both local Windows packages with a fresh NuGet cache
         shell: cmd
         run: |
-          call build-exe.bat --no-pause
-          if errorlevel 1 exit /b 1
+          set "NUGET_PACKAGES=%RUNNER_TEMP%\local-build-packages"
           call build-single-file.bat --no-pause
           if errorlevel 1 exit /b 1
+          call build-exe.bat --no-pause
+          if errorlevel 1 exit /b 1
+          if not exist "app\NAudio.Wasapi.dll" exit /b 1
+          if not exist "app\NAudio.Core.dll" exit /b 1
 
       - name: Launch both local EXEs and exercise the dashboard
         run: ./tests/windows-startup.ps1

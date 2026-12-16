@@ -1,6 +1,6 @@
 @echo off
 setlocal
-REM Builds the Windows app from this checkout. Requires the .NET 10 Desktop Runtime.
+REM Build with the .NET 10 SDK. Run with the .NET 10 Desktop Runtime.
 REM Use --no-pause for automation.
 set "output=%~dp0app-single"
 set "exe=%output%\SecondMonitor-local.exe"
@@ -20,6 +20,6 @@ exit /b 0
 :failed
 echo.
 echo BUILD FAILED. Any existing EXE may be from a previous build.
-echo If the file is in use, right-click the Second Monitor tray icon and choose Exit.
+echo Check the first error above. For NuGet restore errors, check NuGet.Config and access to api.nuget.org.
 if /i not "%~1"=="--no-pause" pause
 exit /b 1

@@ -16,7 +16,8 @@ echo Exit Second Monitor from the system tray before rebuilding or launching.
 dotnet publish "%~dp0pc\SecondMonitorServer.csproj" -c Release -p:LocalBuild=true -o "%~dp0app"
 if errorlevel 1 (
     echo.
-    echo BUILD FAILED. Read the error above.
+    echo BUILD FAILED. Check the first error above.
+    echo For NuGet restore errors, check NuGet.Config and access to api.nuget.org.
     if /i not "%~1"=="--no-pause" pause
     exit /b 1
 )

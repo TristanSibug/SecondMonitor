@@ -63,9 +63,12 @@ dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contai
 dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o app-single
 ```
 
-On Windows, the existing build scripts remain supported. The single-file build
-requires NuGet network access. ffmpeg needs its AVI muxer and H.264 bitstream
-filters; standard full ffmpeg builds include them.
+Both Windows builds require access to NuGet.org for uncached dependencies.
+To check package restore, run the scripts with `NUGET_PACKAGES` pointing to an
+empty temporary folder. Confirm the single-file build produces
+`app-single\SecondMonitor-local.exe` and the folder build includes
+`NAudio.Wasapi.dll` and `NAudio.Core.dll`. Standard full FFmpeg builds include
+the required AVI muxer and H.264 bitstream filters.
 
 ## Windows and tablet checks still required
 
