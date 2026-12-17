@@ -92,7 +92,6 @@ class StreamSession : IStreamSession
     volatile TcpListener currentListener; // the "door" waiting for the tablet (so Stop() can close it)
     volatile string deviceSerial;         // the plugged-in tablet's adb name (null = none known yet)
     volatile bool monitorMissing;
-    bool adbMissingLogged = false;        // so we only tell you once that adb was not found
     readonly object resources = new object();
     readonly CancellationTokenSource stop = new CancellationTokenSource();
     Thread listenThread, watchThread;
@@ -278,7 +277,7 @@ class StreamSession : IStreamSession
     // ==================================================================
     bool RunAdbReverse()
     {
-        CommandResult result = RunCommand("adb", AdbPrefix() + "reverse tcp:" + Port + " tcp:" + localPort, 8000);
+        CommandResult result = RunAdb(AdbPrefix() + "reverse tcp:" + Port + " tcp:" + localPort, 8000);
         if (result.Cancelled) return false;
         if (result.Success) WriteLog("adb reverse OK (USB tunnel is ready).");
         else WriteLog("Could not set up USB tunnel: " + Describe(result));
@@ -306,18 +305,12 @@ class StreamSession : IStreamSession
         serial = null;
         state = "none";
 
-        CommandResult result = RunCommand("adb", "devices", 3000);
+        CommandResult result = AdbDiscovery.Shared.Run("devices", stop.Token);
         if (running && !result.Cancelled) usb.Latest = result;
         string text = result.Success ? result.Output : null;
         if (text == null)
         {
             state = "unknown";
-            if (ShutdownGuard.IsShuttingDown) return;
-            if (!adbMissingLogged)
-            {
-                WriteLog("Could not run adb. Is Android platform-tools in your PATH?");
-                adbMissingLogged = true;
-            }
             return;
         }
 
@@ -387,8 +380,8 @@ class StreamSession : IStreamSession
     public bool OpenTabletApp()
     {
         string prefix = AdbPrefix();
-        RunCommand("adb", prefix + "shell input keyevent 224", 8000);
-        CommandResult result = RunCommand("adb", prefix + "shell am start -n " + TabletAppComponent, 8000);
+        RunAdb(prefix + "shell input keyevent 224", 8000);
+        CommandResult result = RunAdb(prefix + "shell am start -n " + TabletAppComponent, 8000);
         // am may report a launch error with exit code zero on old Android versions.
         bool ok = result.Success && result.Output.IndexOf("Error", StringComparison.OrdinalIgnoreCase) < 0;
         if (!result.Cancelled) WriteLog(ok ? "Opened the app on the tablet." : "Could not open tablet app: " + Describe(result));
@@ -403,7 +396,7 @@ class StreamSession : IStreamSession
     public void CloseTabletApp()
     {
         if (deviceSerial == null) return;
-        CommandResult result = RunCommand("adb", AdbPrefix() + "shell am force-stop " + TabletPackage, 8000);
+        CommandResult result = RunAdb(AdbPrefix() + "shell am force-stop " + TabletPackage, 8000);
         if (!result.Cancelled) WriteLog(result.Success ? "Closed the app on the tablet." : "Could not close tablet app: " + Describe(result));
     }
 
@@ -794,10 +787,10 @@ class StreamSession : IStreamSession
     }
 
     // ==================================================================
-    CommandResult RunCommand(string file, string arguments, int timeoutMs)
+    CommandResult RunAdb(string arguments, int timeoutMs)
     {
         if (ShutdownGuard.IsShuttingDown) return new CommandResult { Cancelled = true };
-        return CommandRunner.Run(ToolFinder.Find(file), arguments, timeoutMs, stop.Token);
+        return AdbDiscovery.Shared.Run(arguments, stop.Token, timeoutMs);
     }
 
     static string Describe(CommandResult result)

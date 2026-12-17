@@ -26,7 +26,8 @@ sealed class MonitorConnection
     readonly IMonitorConfiguration configuration;
     public MonitorConnection(IMonitorConfiguration configuration) { this.configuration = configuration; }
 
-    public bool Toggle(string deviceName, Action stopStreaming, out string message, CancellationToken cancellation = default)
+    public bool Toggle(string deviceName, Action stopStreaming, out string message, CancellationToken cancellation = default,
+        DesktopMonitor expected = null)
     {
         if (cancellation.IsCancellationRequested || ShutdownGuard.IsShuttingDown)
         {
@@ -38,6 +39,23 @@ sealed class MonitorConnection
         {
             message = "Select an available secondary display. The primary display is protected.";
             return false;
+        }
+        // The driver may have finished connecting while the UI queued its request.
+        // A stale Connect click must never turn into a disconnect (or vice versa).
+        if (expected != null)
+        {
+            if (selected.TargetKey != expected.TargetKey ||
+                !string.Equals(selected.Identity, expected.Identity, StringComparison.OrdinalIgnoreCase))
+            {
+                message = "The selected display changed. Refresh and try again.";
+                return false;
+            }
+            if (selected.Attached != expected.Attached)
+            {
+                if (!selected.Attached) stopStreaming();
+                message = selected.Attached ? "Monitor already connected." : "Monitor already disconnected.";
+                return true;
+            }
         }
         string targetKey = selected.TargetKey;
         bool connect = !selected.Attached;

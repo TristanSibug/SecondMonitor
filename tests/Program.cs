@@ -539,6 +539,74 @@ Test("run settings are independent snapshots", () =>
     Check(snapshot.Fps == 30, "running settings changed");
 });
 
+Test("ADB version handshake reset switches the whole session to the alternate server", () =>
+{
+    var calls = new List<string>();
+    var adb = new AdbDiscovery((command,timeout,token) => {
+        calls.Add(command);
+        if (command.EndsWith("devices")) Check(timeout >= 10000, "short cold-start timeout");
+        if (command == "devices") return new CommandResult { Started=true, ExitCode=1,
+            Output="adb.exe: failed to check server version: protocol fault (couldn't read status): connection reset" };
+        return new CommandResult { Started=true, ExitCode=0, Output="List of devices attached\r\ntablet\tdevice\r\n" };
+    }, true);
+    var devices = adb.Run("devices",default);
+    Check(devices.Success && TabletInfo.Devices(devices.Output).Single()=="tablet","no recovery");
+    foreach (string command in new[]{"devices","-s tablet reverse tcp:7777 tcp:8888","-s tablet shell am start","-s tablet install -r test.apk"})
+        adb.Run(command,default);
+    Check(calls.Count==6 && calls.Skip(1).All(c=>c.StartsWith("-P 15037 ")) && adb.ServerNotice.Contains("15037"),"server mismatch");
+});
+Test("ADB respects explicit server settings, authorization, cancellation and non-replayable operations", () =>
+{
+    foreach (var sample in new[] {
+        ("devices",true,new CommandResult { Started=true, ExitCode=0, Output="List of devices attached\na\tunauthorized" }),
+        ("devices",true,new CommandResult { Started=true, ExitCode=0, Output="List of devices attached\n" }),
+        ("devices",true,new CommandResult { Output="file not found" }),
+        ("devices",true,new CommandResult { Started=true, Cancelled=true, Output="protocol fault" }),
+        ("devices",false,new CommandResult { Started=true, Output="protocol fault" }),
+        ("install -r test.apk",true,new CommandResult { Started=true, Output="protocol fault" }) })
+    {
+        int calls=0;
+        var adb = new AdbDiscovery((command,timeout,token)=> { calls++; return sample.Item3; },sample.Item2);
+        adb.Run(sample.Item1,default);
+        Check(calls==1 && adb.ServerNotice=="","unexpected server change or repeated command");
+    }
+});
+Test("ADB keeps the original error if the alternate server also fails", () =>
+{
+    var adb = new AdbDiscovery((command,timeout,token)=> new CommandResult { Started=true, ExitCode=1,
+        Output=command=="devices" ? "protocol fault: connection reset" : "cannot bind" }, true);
+    var error=AdbDiscovery.Failure(adb.Run("devices",default));
+    Check(adb.ServerNotice=="" && error.Contains("connection reset") && error.Contains("cannot bind") &&
+        !error.Contains("Install"), "misdiagnosed a port conflict as missing tools");
+});
+Test("ADB discovery can find the Android Studio SDK without PATH", () =>
+{
+    string local = Path.GetTempPath();
+    string sdk = Path.Combine(local,"custom sdk");
+    var paths = ToolFinder.SearchFolders("adb.exe",local,null,sdk,null,local,local).ToArray();
+    Check(paths.Contains(Path.Combine(sdk,"platform-tools")) &&
+        paths.Contains(Path.Combine(local,"Android","Sdk","platform-tools")) &&
+        paths.Any(p=>p.Contains("Google.PlatformTools")), "missing ADB search path");
+});
+Test("waiting at sign-in honors a late saved display and manual takeover", () =>
+{
+    int polls=0;
+    var other=new DesktopMonitor {DeviceName="DISPLAY8",Identity="other"};
+    var saved=new DesktopMonitor {DeviceName="DISPLAY9",Identity="saved"};
+    bool Ready() => MonitorActivation.StartupTarget(++polls<3 ? [other] : [other,saved],"saved","DISPLAY8")==saved;
+    Check(MonitorActivation.WaitUntilReadyAsync(Ready,default,1000,1).GetAwaiter().GetResult() && polls==3,"lost late monitor");
+    polls=0;
+    Check(!MonitorActivation.WaitUntilReadyAsync(Ready,default,1000,1,()=>polls<1).GetAwaiter().GetResult() && polls==1,"ignored manual takeover");
+});
+Test("a queued reconnect cannot disconnect an already restored display", () =>
+{
+    var config=new FakeMonitorConfiguration();
+    var expected=new DesktopMonitor { DeviceName="secondary", Attached=false };
+    var connection=new MonitorConnection(config);
+    Check(connection.Toggle("secondary",()=>throw new Exception("stopped stream"),out _,default,expected),"missed external reconnect");
+    expected.Identity="different";
+    Check(!connection.Toggle("secondary",()=>{},out _,default,expected) && config.Changes.Count==0,"toggled a different display");
+});
 Test("setup check reports missing tools and unauthorized tablets", () =>
 {
     var messages = new List<string>();

@@ -1,78 +1,67 @@
-// ============================================================================
-// ToolFinder
-//
-// Finds the helper programs we need (ffmpeg.exe and adb.exe).
-//
-// Why this exists: when ffmpeg/adb are installed by the installer (using winget), Windows
-// may not have updated the PATH of programs that were already running, so just saying
-// "ffmpeg" can fail even though it IS installed. So we look in all the usual places ourselves:
-//   1. the folder of SecondMonitor.exe
-//   2. every folder in PATH
-//   3. the folders where winget puts its shortcuts
-// ============================================================================
-
 using System;
 using System.Collections.Generic;
 using System.IO;
 
 static class ToolFinder
 {
-    // Remember what we found, so we do not search the disk again and again
-    static readonly Dictionary<string, string> found = new Dictionary<string, string>();
+    static readonly Dictionary<string, string> found = new(StringComparer.OrdinalIgnoreCase);
 
-    // Returns the full path of the program, e.g. "C:\...\ffmpeg.exe".
-    // If it cannot be found, the plain name is returned so Windows' normal search still gets a try
-    // (and the usual "could not start ffmpeg" message appears if it is really missing).
     public static string Find(string name)
     {
         lock (found)
         {
-            string path;
-            if (found.TryGetValue(name, out path) && File.Exists(path)) return path;
+            if (found.TryGetValue(name, out string path) && File.Exists(path)) return path;
 
-            string fileName = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name : name + ".exe";
-
-            // The list of folders to look in, in order
-            List<string> folders = new List<string>();
-            folders.Add(AppContext.BaseDirectory);
-            if (fileName.Equals("adb.exe", StringComparison.OrdinalIgnoreCase))
-                folders.Add(Path.Combine(AppContext.BaseDirectory, "platform-tools"));
-
-            string pathVariable = Environment.GetEnvironmentVariable("PATH");
-            if (pathVariable != null)
-            {
-                foreach (string folder in pathVariable.Split(';'))
-                {
-                    if (folder.Trim().Length > 0) folders.Add(folder.Trim().Trim('"'));
-                }
-            }
-
-            // Where winget puts shortcuts to the programs it installs
-            folders.Add(Path.Combine(
+            string file = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name : name + ".exe";
+            foreach (string folder in SearchFolders(file, AppContext.BaseDirectory,
+                Environment.GetEnvironmentVariable("PATH"), Environment.GetEnvironmentVariable("ANDROID_HOME"),
+                Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT"),
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Microsoft", "WinGet", "Links"));
-            folders.Add(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                "WinGet", "Links"));
-
-            foreach (string folder in folders)
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)))
             {
-                try
-                {
-                    string candidate = Path.Combine(folder, fileName);
-                    if (File.Exists(candidate))
-                    {
-                        found[name] = candidate;
-                        return candidate;
-                    }
-                }
-                catch
-                {
-                    // A strange folder name in PATH. Skip it.
-                }
+                string candidate = Path.Combine(folder, file);
+                if (File.Exists(candidate)) return found[name] = candidate;
             }
+            // Do not cache misses. The user may install Platform-Tools while we are open.
+            return name;
+        }
+    }
 
-            return name; // not found
+    internal static IEnumerable<string> SearchFolders(string file, string app, string path,
+        string androidHome, string sdkRoot, string local, string programFiles)
+    {
+        bool adb = file.Equals("adb.exe", StringComparison.OrdinalIgnoreCase);
+        yield return app;
+        if (adb) yield return Path.Combine(app, "platform-tools");
+        foreach (string entry in (path ?? "").Split(';'))
+        {
+            string folder = entry.Trim().Trim('"');
+            if (folder.Length != 0) yield return folder;
+        }
+
+        // Explorer's PATH at sign-in may predate an SDK or WinGet installation.
+        if (adb)
+        {
+            foreach (string sdk in new[] { androidHome, sdkRoot })
+            {
+                string root = sdk?.Trim().Trim('"');
+                if (!string.IsNullOrEmpty(root) && Path.IsPathFullyQualified(root))
+                    yield return Path.Combine(root, "platform-tools");
+            }
+            if (local.Length != 0) yield return Path.Combine(local, "Android", "Sdk", "platform-tools");
+        }
+
+        foreach (string winget in new[] { Path.Combine(local, "Microsoft", "WinGet"), Path.Combine(programFiles, "WinGet") })
+        {
+            if (!Path.IsPathFullyQualified(winget)) continue;
+            yield return Path.Combine(winget, "Links");
+            if (adb)
+            {
+                // WinGet can install the ZIP without creating a working adb alias.
+                string package = Path.Combine(winget, "Packages", "Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe");
+                yield return Path.Combine(package, "platform-tools");
+                yield return package;
+            }
         }
     }
 }

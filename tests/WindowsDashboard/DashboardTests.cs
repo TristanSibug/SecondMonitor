@@ -52,6 +52,9 @@ partial class MainForm
             new DesktopMonitor { Attached = true, Bounds = new Rectangle(1920,0,1920,1080) }
         });
         form.Show();
+        Check(MatchesStartupExe("\"C:\\Program Files\\Second Monitor\\SecondMonitor.exe\"", @"c:\Program Files\Second Monitor\SecondMonitor.exe")
+            && !MatchesStartupExe(@"C:\Downloads\SecondMonitor-1.5.3.exe", StartupExe),
+            "Windows startup distinguishes the current app from an older portable build");
         foreach (var palette in new[] { DashboardStyle.Light, DashboardStyle.Dark })
         foreach (int height in new[] { 38, 57 })
         {

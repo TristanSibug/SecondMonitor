@@ -7,7 +7,9 @@ static class SetupDiagnostics
         Func<string, string, int, CommandResult> execute = null)
     {
         if (ShutdownGuard.IsShuttingDown) return;
-        execute ??= (file, arguments, timeout) => CommandRunner.Run(ToolFinder.Find(file), arguments, timeout);
+        execute ??= (file, arguments, timeout) => file == "adb"
+            ? AdbDiscovery.Shared.Run(arguments, default, timeout)
+            : CommandRunner.Run(ToolFinder.Find(file), arguments, timeout);
         log("[setup] Checking prerequisites...");
         log(monitorAvailable ? "[setup] OK  Selected monitor is available." : "[setup] Check  Select an available monitor; press Refresh if needed.");
         CommandResult encoders = execute("ffmpeg", "-hide_banner -encoders", 8000);
@@ -37,14 +39,17 @@ static class SetupDiagnostics
                     : "[setup] Check  GPU capture filter is unavailable. Use Standard capture or update ffmpeg.");
             }
         }
-        CommandResult devices = execute("adb", "devices", 8000);
+        log("[setup] ADB location: " + ToolFinder.Find("adb"));
+        CommandResult devices = execute("adb", "devices", AdbDiscovery.TimeoutMs);
         if (devices.Cancelled || ShutdownGuard.IsShuttingDown) return;
         if (!devices.Success)
         {
-            log("[setup] Cannot query adb devices" + (devices.TimedOut ? " (timed out)" : "") + ". Install Android platform-tools and check USB. " + devices.Output.Trim());
+            log("[setup] Check  " + AdbDiscovery.Failure(devices));
         }
         else
         {
+            string server = AdbDiscovery.Shared.ServerNotice;
+            if (server.Length > 0) log("[setup] OK  " + server);
             string serial = TabletInfo.Select(TabletInfo.Devices(devices.Output),settings.TabletSerial);
             if (serial != null)
             {

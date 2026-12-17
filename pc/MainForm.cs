@@ -544,13 +544,40 @@ partial class MainForm : Form
     // ==================================================================
     // "Run when Windows starts": adds/removes this program in Windows' startup list.
     // ==================================================================
-    static bool IsRunWithWindows()
+    static string StartupExe => Environment.ProcessPath ?? Application.ExecutablePath;
+
+    static bool MatchesStartupExe(string command, string path) =>
+        command.Trim().Trim('"').Equals(path, StringComparison.OrdinalIgnoreCase);
+
+    // Explorer remembers disabled startup apps separately from their Run entries.
+    // Report the setting, but only Windows should change the user's approval.
+    static bool DisabledByWindows()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+            return key?.GetValue(RunValueName) is byte[] { Length: >= 4 } state &&
+                BitConverter.ToUInt32(state, 0) is 3 or 7;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
+    const string DisabledStartupHint = "Windows startup is disabled. Enable Second Monitor in Task Manager > Startup apps.";
+
+    bool IsRunWithWindows()
     {
         try
         {
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
             {
-                return key != null && key.GetValue(RunValueName) != null;
+                if (key?.GetValue(RunValueName) is not string command) return false;
+                if (MatchesStartupExe(command, StartupExe)) return true;
+                AppendLog("Windows startup points to another EXE. Enable Run when Windows starts to use this copy.");
+                return false;
             }
         }
         catch
@@ -563,15 +590,15 @@ partial class MainForm : Form
     {
         try
         {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+            using (RegistryKey key = enable ? Registry.CurrentUser.CreateSubKey(RunKeyPath) :
+                Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
             {
                 if (key == null) return;
 
                 if (enable)
                 {
-                    // Application.ExecutablePath = the full path of this .exe
-                    key.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\"");
-                    AppendLog("Will start with Windows.");
+                    key.SetValue(RunValueName, "\"" + StartupExe + "\"");
+                    AppendLog("Registered this copy to start with Windows.");
                 }
                 else
                 {
@@ -591,6 +618,11 @@ partial class MainForm : Form
         if (loading) return;
         SetRunWithWindows(runWithWindowsCheck.Checked);
         bool actual = IsRunWithWindows();
+        if (actual && runWithWindowsCheck.Checked && DisabledByWindows())
+        {
+            AppendLog(DisabledStartupHint);
+            MessageBox.Show(this, DisabledStartupHint, "Windows startup", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
         if (actual != runWithWindowsCheck.Checked)
         {
             loading = true;
@@ -695,7 +727,13 @@ partial class MainForm : Form
         FillMonitorList();
 
         // Find the same monitor again by its Windows name
-        if (keepName != null)
+        if (keepName == null)
+        {
+            // At sign-in the saved display can appear after the primary display.
+            LoadMonitorSelection();
+            keepKey = settings.Resolution;
+        }
+        else
         {
             monitorBox.SelectedIndex = -1;
             for (int i = 0; i < screens.Length; i++)
@@ -774,6 +812,7 @@ partial class MainForm : Form
     void OnMonitorChanged(object sender, EventArgs e)
     {
         if (loading) return;
+        startupPending = false;
         FillResolutionList();
         UpdateMonitorControls();
     }
@@ -817,7 +856,7 @@ partial class MainForm : Form
             var result = await Task.Run(() => {
                 if (automaticSerial != null)
                 {
-                    var list = CommandRunner.Run(ToolFinder.Find("adb"),"devices",3000,token);
+                    var list = AdbDiscovery.Shared.Run("devices", token);
                     if (!list.Success || TabletInfo.Select(TabletInfo.Devices(list.Output),preferred) != automaticSerial ||
                         generation != usb.Generation)
                         return (applied:false,detail:"Tablet changed. Skipped automatic resolution change.");
@@ -898,6 +937,7 @@ partial class MainForm : Form
         // This one is not in settings.txt: Windows itself remembers it
         quality.SelectedIndex = settings.Resolution == "" || resolutionBox.SelectedIndex > 0 ? (int)settings.Preset : 0;
         runWithWindowsCheck.Checked = IsRunWithWindows();
+        if (runWithWindowsCheck.Checked && DisabledByWindows()) AppendLog(DisabledStartupHint);
     }
 
     // Keeps a number inside what the number box allows (so a bad saved value cannot crash us)
@@ -1048,6 +1088,7 @@ partial class MainForm : Form
     // ==================================================================
     async void TryStart(bool interactive, bool preserveDisplayMode = false)
     {
+        startupPending = false;
         if (working || checkingSetup || changingMonitor || stopping || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
         if (screens == null || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length)
         {
@@ -1107,6 +1148,11 @@ partial class MainForm : Form
         setupList.Items.Clear();
         setupList.Visible = true;
         Reveal(setupList);
+        if (IsRunWithWindows())
+            AppendLog(DisabledByWindows() ? "[setup] Check  " + DisabledStartupHint :
+                "[setup] OK  This copy is registered to start with Windows.");
+        else
+            AppendLog("[setup] This EXE isn't registered for Windows startup. Enable Run when Windows starts to register it.");
         ReadControlsIntoSettings();
         AppSettings snapshot = settings.Copy();
         bool available = false;
@@ -1118,7 +1164,7 @@ partial class MainForm : Form
         {
             try { engine.CheckSetup(snapshot, available); }
             catch (Exception ex) { RunOnUi(delegate { AppendLog("Setup check failed: " + ex.Message); }); }
-            finally { RunOnUi(delegate { checkingSetup = false; UpdateMonitorControls(); }); }
+            finally { RunOnUi(delegate { checkingSetup = false; nextPoll = 0; UpdateMonitorControls(); }); }
         });
         worker.IsBackground = true;
         worker.Start();
@@ -1156,23 +1202,49 @@ partial class MainForm : Form
         }
     }
 
+    // A manual selection or action takes precedence over a delayed driver at sign-in.
+    bool startupPending = true;
     async Task InitializeMonitorAsync()
     {
-        if (IsDisposed || appClosing.IsCancellationRequested || ShutdownGuard.IsShuttingDown) return;
+        var launch = settings;
+        string identity = launch.MonitorIdentity, name = launch.MonitorName;
+        bool saved = identity.Length > 0 || name.Length > 0;
+        bool wait = saved && (launch.ReconnectMonitor || launch.AutoStartStreaming);
         try
         {
-            var selected = MonitorActivation.StartupTarget(screens, settings.MonitorIdentity, settings.MonitorName);
-            if (selected == null) { AppendLog("Saved monitor is unavailable. Select a monitor to continue."); return; }
+            DesktopMonitor selected = null;
+            bool CanContinue() => startupPending && !IsDisposed && !working && !changingMonitor &&
+                !checkingSetup && !stopping && !engine.HasActiveRun && settings == launch &&
+                !appClosing.IsCancellationRequested && !ShutdownGuard.IsShuttingDown;
+            if (!CanContinue()) return;
+            bool first = true;
+            bool ready = await MonitorActivation.WaitUntilReadyAsync(() =>
+            {
+                if (!first) RefreshMonitors();
+                first = false;
+                selected = MonitorActivation.StartupTarget(screens, identity, name);
+                if (selected == null) return false;
+                if (!selected.Attached) return reconnect.Checked || !autoStartCheck.Checked;
+                return Array.Exists(Screen.AllScreens, screen => screen.DeviceName == selected.DeviceName);
+            }, appClosing.Token, wait ? 30000 : 0, 750, CanContinue);
+            if (!CanContinue()) return;
+            startupPending = false;
+            if (!ready || selected == null)
+            {
+                if (saved) AppendLog("Saved monitor is unavailable. Press Refresh when Windows detects it.");
+                return;
+            }
             monitorBox.SelectedIndex = Array.IndexOf(screens, selected);
             if (!selected.Attached && !selected.Primary)
             {
-                if (settings.ReconnectMonitor && (!string.IsNullOrEmpty(settings.MonitorIdentity) || !string.IsNullOrEmpty(settings.MonitorName)))
-                    await ChangeMonitorAsync(settings.StartAfterReconnect);
+                if (saved && reconnect.Checked) await ChangeMonitorAsync(autoStartCheck.Checked);
             }
-            else if (settings.AutoStartStreaming)
+            else if (autoStartCheck.Checked && !settings.StreamOnlyAfterReconnect)
                 TryStart(false);
         }
+        catch (OperationCanceledException) when (appClosing.IsCancellationRequested) { }
         catch (Exception ex) { if (!IsDisposed) AppendLog("Startup connection failed: " + ex.Message); }
+        finally { startupPending = false; }
     }
 
     async void OnMonitorToggleClicked(object sender, EventArgs e)
@@ -1182,6 +1254,7 @@ partial class MainForm : Form
 
     async Task ChangeMonitorAsync(bool startAfterConnect = true)
     {
+        startupPending = false;
         if (changingMonitor || stopping || checkingSetup || ShutdownGuard.IsShuttingDown ||
             appClosing.IsCancellationRequested || monitorBox.SelectedIndex < 0 || monitorBox.SelectedIndex >= screens.Length) return;
         var selected = screens[monitorBox.SelectedIndex];
@@ -1199,7 +1272,7 @@ partial class MainForm : Form
             string message = await Task.Run(() =>
             {
                 var connection = new MonitorConnection(monitorConfiguration);
-                changed = connection.Toggle(name, () => StopStreaming(closeTablet), out string detail, appClosing.Token);
+                changed = connection.Toggle(name, () => StopStreaming(closeTablet), out string detail, appClosing.Token, selected);
                 return detail;
             });
             if (!IsDisposed) AppendLog(message);
@@ -1217,7 +1290,7 @@ partial class MainForm : Form
                 {
                     changingMonitor = false;
                     if (startAfterConnect) TryStart(false, true);
-                }, appClosing.Token);
+                }, appClosing.Token, 12000, 250);
                 if (!started && !IsDisposed && !appClosing.IsCancellationRequested && !ShutdownGuard.IsShuttingDown)
                     AppendLog("Monitor connected, but Windows has not made it ready for capture yet. Press Start when available.");
             }

@@ -14,6 +14,7 @@ partial class MainForm
     string matchedSerial;
     bool polling, requireDetach;
     CommandResult lastSeen;
+    string adbFailure, lastServerNotice;
     readonly UsbDiscovery usb = new();
     long nextPoll;
     CheckBox reconnect;
@@ -129,6 +130,7 @@ partial class MainForm
                 _ when isRunningNow => "Stop streaming to change settings.",
                 "Save settings" or "Export settings…" or "Import settings…" or "Manage profiles…" or "Restore defaults…" or "Choose tablet" => "",
                 "Streaming benchmark…" => startButton.Enabled ? "" : startButton.AccessibleDescription,
+                _ when adbFailure != null => adbFailure,
                 _ when tablet == null => "Connect and authorize a tablet, then use Choose tablet.",
                 "Match tablet resolution" when !resolutionBox.Enabled => "Select a connected secondary display.",
                 "Load device profile" when !File.Exists(tablet.Profile) => "Save a profile for this tablet first.",
@@ -151,9 +153,9 @@ partial class MainForm
         try
         {
             var token = appClosing.Token;
-            CommandResult Adb(string cmd) => CommandRunner.Run(ToolFinder.Find("adb"),cmd,3000,token);
+            CommandResult Adb(string cmd) => AdbDiscovery.Shared.Run(cmd, token);
             var result = engine.CurrentSession != null ? usb.Latest : await Task.Run(() => Adb("devices"));
-            if (result == null || generation != usb.Generation) return;
+            if (result == null || result.Cancelled || generation != usb.Generation) return;
             if (isRunningNow && result == lastSeen && Environment.TickCount64 < nextInfo) return;
             lastSeen = result;
             authorizing = result.Output.Contains("unauthorized") || result.Output.Contains("offline");
@@ -164,10 +166,19 @@ partial class MainForm
                 lastDecoder = null;
                 devices = Array.Empty<string>();
                 UpdateMonitorControls();
-                tabletLabel.Text = "ADB unavailable • run Check setup";
                 tablet = null;
+                string status = AdbDiscovery.Status(result);
+                string detail = AdbDiscovery.Failure(result);
+                if (adbFailure != status) AppendLog(detail);
+                adbFailure = tabletLabel.Text = status;
+                optionHelp.SetToolTip(tabletLabel,detail);
                 return;
             }
+            if (adbFailure != null) AppendLog("ADB is responding again.");
+            adbFailure = null;
+            string notice = AdbDiscovery.Shared.ServerNotice;
+            if (notice != "" && lastServerNotice != notice) AppendLog(notice);
+            lastServerNotice = notice;
             var detected = TabletInfo.Devices(result.Output);
             if (!devices.SequenceEqual(detected))
             {
@@ -183,9 +194,10 @@ partial class MainForm
                 if (devices.Length == 0 || (Preferred() != "" && !devices.Contains(Preferred()))) requireDetach = false;
                 tablet = null;
                 optionHelp.SetToolTip(tabletLabel,"");
-                tabletLabel.Text = Preferred() != "" ? "Selected tablet offline • reconnect USB" :
+                tabletLabel.Text = devices.Length == 0 && result.Output.Contains("unauthorized") ? "Unlock tablet and allow USB debugging" :
+                    Preferred() != "" ? "Selected tablet offline • reconnect USB" :
                     devices.Length > 1 ? "Multiple tablets • choose one in tools" :
-                    result.Output.Contains("unauthorized") ? "Unlock tablet and allow USB debugging" : "No tablet connected";
+                    authorizing ? "Tablet offline • reconnect USB" : "No tablet connected";
                 return;
             }
             if (tablet?.Serial != serial || Environment.TickCount64 >= nextInfo)

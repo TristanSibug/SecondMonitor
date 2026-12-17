@@ -91,6 +91,12 @@ partial class MainForm
         dashboard.Controls.Add(performance);
         setupList.Margin = new Padding(0,10,0,0);
         dashboard.Controls.Add(setupList);
+        setupList.MouseMove += (_, e) =>
+        {
+            int row = setupList.IndexFromPoint(e.Location);
+            string text = row < 0 ? "" : setupList.Items[row].ToString();
+            if (optionHelp.GetToolTip(setupList) != text) optionHelp.SetToolTip(setupList, text);
+        };
         startButton.Click += (_,_) => setupList.Visible = false;
         var footer = Row(44);
         footer.Margin = new Padding(0,18,0,0);
@@ -263,7 +269,7 @@ partial class MainForm
                 return;
             }
             if (action.StartsWith("Streaming")) { await Benchmark(); return; }
-            CommandResult Adb(string args) => CommandRunner.Run(ToolFinder.Find("adb"),args,10000,appClosing.Token);
+            CommandResult Adb(string args) => AdbDiscovery.Shared.Run(args, appClosing.Token, 10000);
             TabletInfo t = await Task.Run(() => TabletInfo.Read(Adb,settings.TabletSerial));
             if (IsDisposed || isRunningNow || changingMonitor) return;
             ShowTablet(t);
@@ -303,7 +309,7 @@ partial class MainForm
                 }
                 if (MessageBox.Show(this,"Install the bundled APK on "+t.Model+"? Existing app data will be retained.",
                     "Tablet installation", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                var result = await Task.Run(() => CommandRunner.Run(ToolFinder.Find("adb"), $"-s {t.Serial} install -r \"{apk}\"",90000,appClosing.Token));
+                var result = await Task.Run(() => AdbDiscovery.Shared.Run($"-s {t.Serial} install -r \"{apk}\"",appClosing.Token,90000));
                 if (!IsDisposed) MessageBox.Show(this,result.Success ? "APK installed." :
                     "Installation failed. Check the signing certificate and version. "+result.Output.Trim());
             }
