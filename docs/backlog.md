@@ -9,7 +9,6 @@
 ## Deferred work
 
 - **F01 · Wireless streaming** and **F05 · HEVC / H.265** have a [separate shortlist](next-week.md).
-- **Q07 · Website review** stays on hold until requested. See the [website checks](app-acceptance.md#q07--website-deferred).
 
 ## Low priority
 

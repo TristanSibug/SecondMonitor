@@ -42,15 +42,15 @@
     <section class="shell hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title">An extra screen,<br><em>one cable away.</em></h1>
-        <p class="lede">Turn your Android tablet into an extended display and touchscreen for your Windows PC over USB.</p>
+        <p class="lede">Extend your Windows desktop to an Android tablet. One USB cable carries video, touch input, and optional PC audio.</p>
         <dl class="requirements" aria-label="System requirements">
-          <div><dt>PC</dt><dd>Windows 10/11 <span>(64-bit)</span></dd></div>
-          <div><dt>Tablet</dt><dd>Android 5.0 or newer</dd></div>
+          <div><dt>PC</dt><dd>Windows 10/11 <span>(64‑bit)</span></dd></div>
+          <div><dt>Tablet</dt><dd>Android 5.0+</dd></div>
           <div><dt>Connection</dt><dd>USB data cable</dd></div>
         </dl>
         <div class="actions">
           <a class="button" href="downloads/">Download for Windows <span aria-hidden="true">↓</span></a>
-          <a class="text-link" href="setup/">View setup <svg class="link-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
+          <a class="text-link" href="setup/">Setup guide <svg class="link-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
         </div>
         <p class="hero-note">Free and open source. No account or subscription.</p>
       </div>
@@ -63,7 +63,7 @@
     <section class="shell section" id="features" aria-labelledby="features-title">
       <div class="section-heading">
         <h2 id="features-title">Make room for more.</h2>
-        <p>Keep the tools you reach for in view, with touch controls and a wired connection.</p>
+        <p>Move a window, try touch gestures, or restore your display layout.</p>
       </div>
       <div class="features" data-feature-demo>
         <article class="feature" data-demo="extend">
@@ -78,7 +78,7 @@
         </article>
         <article class="feature" data-demo="reconnect">
           <svg class="feature-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a8 8 0 1 1 2 6.5M4 5v6h6m2-3v4l2.5 1.5"/></svg>
-          <h3>Pick up where you left off</h3>
+          <h3>Restore your layout</h3>
           <p>Disconnect to bring windows back to your remaining displays. Reconnect to restore the tablet’s saved resolution and position.</p>
         </article>
       </div>
@@ -109,18 +109,30 @@
         <div>
           <h2 id="setup-title">From tablet to second display.</h2>
           <ol class="steps">
-            <li><div><h3>Install on Windows</h3><p>Run the setup executable as an administrator. It can install missing PC dependencies and includes the tablet app.</p></div></li>
-            <li><div><h3>Connect the tablet</h3><p>Use a USB data cable, enable USB debugging, and accept the authorization prompt. Use the installer’s USB option to add the tablet app.</p></div></li>
-            <li><div><h3>Start streaming</h3><p>Select the virtual display in Second Monitor. Choose <strong>Connect monitor</strong>, or <strong>Start</strong> if the display is already connected.</p></div></li>
+            <li><div><h3>Connect the tablet</h3><p>Enable USB debugging, connect a USB data cable, and tap <strong>Allow</strong> on the tablet to authorize your PC.</p></div></li>
+            <li><div><h3>Run the Windows installer</h3><p>On the last page, select <strong>Install or update the tablet app over USB</strong>. The installer includes both apps.</p></div></li>
+            <li><div><h3>Start streaming</h3><p>Select the virtual display in Second Monitor. Choose <strong>Connect monitor</strong>, or <strong>Start streaming</strong> if the display is already connected.</p></div></li>
           </ol>
           <div class="actions">
             <a class="button" href="downloads/">Get the installer <span aria-hidden="true">↓</span></a>
             <a class="text-link" href="setup/">Full setup guide <svg class="link-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10m-4-4 4 4-4 4"/></svg></a>
           </div>
         </div>
-        <figure class="app-figure">
-          <img src="assets/windows-app.webp?v=1.5.3" width="562" height="702" loading="lazy" alt="Second Monitor v1.5.3 for Windows, showing the selected display, capture settings, and a connected tablet.">
-          <figcaption>Second Monitor for Windows, while streaming</figcaption>
+        <figure class="app-figure" id="screenshots">
+          <div class="preview-options" role="group" aria-label="Windows screenshots" hidden>
+            <button type="button" data-image="windows-light" data-alt="Light theme with the tablet connected and the extended display selected.">Light</button>
+            <button type="button" data-image="windows-dark" data-alt="Dark theme with the display layout and streaming controls.">Dark</button>
+            <button type="button" data-image="advanced-settings" data-alt="Advanced settings for video capture, streaming, touch and startup.">Settings</button>
+            <button type="button" data-image="live-performance" data-alt="Tablet audio controls and a live comparison of PC and tablet frame rates.">Performance</button>
+          </div>
+          <a class="preview-link" href="assets/windows-light.png">
+            <img src="assets/windows-light.png" width="594" height="622" loading="lazy" alt="Light theme with the tablet connected and the extended display selected.">
+            <span>View full size <svg class="link-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M5 4h7v7"/></svg></span>
+          </a>
+          <noscript>
+            <p class="preview-files"><a href="assets/windows-dark.png">Dark theme</a> · <a href="assets/advanced-settings.png">Settings</a> · <a href="assets/live-performance.png">Performance</a></p>
+          </noscript>
+          <figcaption>Windows app · v1.6.0</figcaption>
         </figure>
       </div>
     </section>
@@ -133,11 +145,15 @@
       <div class="questions">
         <details>
           <summary>What happens when I stop or disconnect?</summary>
-          <p><strong>Stop</strong> ends streaming and keeps the virtual display active. <strong>Disconnect monitor</strong> removes it from the active desktop, and Windows moves its windows to the remaining displays.</p>
+          <p><strong>Stop streaming</strong> ends the video feed and keeps the virtual display active. <strong>Disconnect monitor</strong> removes it from the active desktop, and Windows moves its windows to the remaining displays.</p>
         </details>
         <details>
           <summary>Can it reconnect automatically?</summary>
-          <p>Yes. If your saved secondary display is disconnected and available, launching Second Monitor reconnects it and starts streaming.</p>
+          <p>In <strong>Advanced settings</strong>, enable <strong>Reconnect saved monitor on launch</strong> to restore your display. Enable <strong>Stream on launch</strong> as well if you want video to start automatically.</p>
+        </details>
+        <details>
+          <summary>Can I hear PC audio on the tablet?</summary>
+          <p>Yes. Update both apps, then enable <strong>Play PC audio on tablet</strong> in <a href="setup/#controls">Advanced settings</a>. Audio also keeps playing on your PC.</p>
         </details>
         <details>
           <summary>Can I connect wirelessly?</summary>

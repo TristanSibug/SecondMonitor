@@ -39,20 +39,13 @@
   <main class="shell content-page" id="main">
     <div class="page-intro">
       <h1>Setup guide</h1>
-      <p class="lede">Install Second Monitor on your PC, connect your tablet, and start using it as a second screen.</p>
-    </div>
-
-    <section class="quick-start" aria-labelledby="quick-start-title">
-      <div class="quick-start-header">
-        <h2 id="quick-start-title">Quick start</h2>
-        <a class="button" href="../downloads/#windows-installer">Windows downloads</a>
+      <p class="lede">Connect your tablet first. The Windows installer can then install both apps in one go.</p>
+      <div class="actions">
+        <a class="button" href="../downloads/#windows-installer">Get the installer <span aria-hidden="true">↓</span></a>
+        <a class="text-link" href="#updating">Updating?</a>
+        <a class="text-link" href="#troubleshooting">Troubleshooting</a>
       </div>
-      <ol>
-        <li><a href="#install">Install on Windows</a><p>Run the installer as an administrator and let it install missing dependencies.</p></li>
-        <li><a href="#connect">Connect and authorize the tablet</a><p>Enable USB debugging, connect the cable, and tap <strong>Allow</strong>. In Setup, choose <strong>Install tablet app over USB</strong>.</p></li>
-        <li><a href="#stream">Start streaming</a><p>Pick the virtual display in Second Monitor and choose <strong>Connect monitor</strong> or <strong>Start</strong>.</p></li>
-      </ol>
-    </section>
+    </div>
 
     <div class="guide-layout">
       <details class="guide-nav">
@@ -60,9 +53,11 @@
         <nav aria-label="On this page">
           <ul>
             <li><a href="#requirements">Before you start</a></li>
-            <li><a href="#install">Install on Windows</a></li>
             <li><a href="#connect">Connect your tablet</a></li>
+            <li><a href="#install">Install both apps</a></li>
             <li><a href="#stream">Start streaming</a></li>
+            <li><a href="#controls">Audio, touch and video</a></li>
+            <li><a href="#updating">Update both apps</a></li>
             <li><a href="#manual">Manual installation</a></li>
             <li><a href="#troubleshooting">Troubleshooting</a></li>
           </ul>
@@ -83,16 +78,6 @@
             <li>An Android tablet running Android 5.0 or newer and a USB data cable.</li>
             <li>Internet access on the PC if the installer needs to download dependencies using Windows Package Manager (winget).</li>
           </ul>
-          <p>Updating from an older version? Right-click the Second Monitor icon in the Windows system tray and select <strong>Exit</strong> first. The tablet app is unchanged in version 1.5, so you can keep the copy already installed.</p>
-        </section>
-
-        <section id="install" aria-labelledby="install-title">
-          <h2 id="install-title">Install on Windows</h2>
-          <ol>
-            <li>Download the <a href="../downloads/#windows-installer">Windows installer</a>, open it, and approve the Windows administrator prompt.</li>
-            <li>Keep <strong>Install missing required programs with winget</strong> selected. Setup can install .NET 10 Desktop Runtime, ffmpeg, Android platform-tools (adb), and Virtual Display Driver.</li>
-            <li>Follow any driver prompts and restart Windows if asked. If Setup lists dependencies it could not install, use the <a href="#manual">manual installation</a> instructions for those items.</li>
-          </ol>
         </section>
 
         <section id="connect" aria-labelledby="connect-title">
@@ -100,18 +85,49 @@
           <ol>
             <li>On the tablet, open <strong>Settings</strong> and find <strong>Build number</strong> under <strong>About tablet</strong>. Tap it seven times to enable Developer options. Some tablets show Build number under <strong>Software information</strong>.</li>
             <li>Open <strong>Developer options</strong> and turn on <strong>USB debugging</strong>. Connect and unlock the tablet using a USB data cable. When it asks <strong>Allow USB debugging?</strong>, choose <strong>Allow</strong>.</li>
-            <li>If the app is new to the tablet, select <strong>Install tablet app over USB</strong> on the installer’s final page. You can also run <strong>Install tablet app (USB)</strong> from the Windows Start menu later.</li>
+            <li>Only choose <strong>Always allow</strong> on a PC you trust. USB debugging lets that PC install apps and run commands on your tablet.</li>
           </ol>
+        </section>
+
+        <section id="install" aria-labelledby="install-title">
+          <h2 id="install-title">Install both apps</h2>
+          <ol>
+            <li>Run the <a href="../downloads/#windows-installer">Windows installer</a> and approve the administrator prompt.</li>
+            <li>Keep <strong>Install missing required programs with winget</strong> selected. Setup can install the .NET 10 Desktop Runtime, FFmpeg, Android platform-tools (ADB) and Virtual Display Driver. Follow any driver prompts and restart Windows if asked.</li>
+            <li>On the last page, select <strong>Install or update the tablet app over USB</strong>. If you skip this step, run <strong>Install tablet app (USB)</strong> from the Windows Start menu later.</li>
+          </ol>
+          <p>If Setup lists any programs it couldn’t install, follow the <a href="#manual">manual installation instructions</a> for those items.</p>
         </section>
 
         <section id="stream" aria-labelledby="stream-title">
           <h2 id="stream-title">Start streaming</h2>
           <ol>
             <li>Open <strong>Second Monitor</strong> from the Windows Start menu or launch the portable app.</li>
-            <li>Select your secondary virtual display in the monitor list. Choose <strong>Connect monitor</strong> to activate a disconnected display and begin streaming, or <strong>Start</strong> if the display is already connected.</li>
+            <li>Select your secondary virtual display in the monitor list. Choose <strong>Connect monitor</strong> to activate a disconnected display and begin streaming, or <strong>Start streaming</strong> if the display is already connected.</li>
             <li>Open Second Monitor on the tablet if it hasn’t opened automatically. Drag a window onto the extended desktop. Use Windows Display settings to arrange the two screens.</li>
           </ol>
-          <p><strong>Stop</strong> ends streaming while keeping the extended desktop active. <strong>Disconnect monitor</strong> removes that display from the active desktop and brings its windows back to the remaining displays.</p>
+          <p><strong>Stop streaming</strong> ends the video feed while keeping the extended desktop active. <strong>Disconnect monitor</strong> removes that display from the active desktop and brings its windows back to the remaining displays.</p>
+        </section>
+
+        <section id="controls" aria-labelledby="controls-title">
+          <h2 id="controls-title">Audio, touch and video</h2>
+          <p>Stop streaming and open <strong>Advanced settings</strong> on your PC. Start streaming again to try your changes.</p>
+          <ul>
+            <li><strong>Tablet audio.</strong> With Windows app v1.6.0 and tablet app v1.2 or later, turn on <strong>Play PC audio on tablet</strong>. You’ll hear everything from the default Windows output, including notifications, on both devices.</li>
+            <li><strong>Tablet input.</strong> Enable <strong>Use Windows touch gestures</strong> to swipe and pinch. If taps land in the wrong place, open <strong>Tablet and tools → Touch tools → Calibrate touch</strong> while streaming.</li>
+            <li><strong>Display connection.</strong> Enable <strong>Match resolution on connect</strong> to pick a supported display mode for your tablet.</li>
+            <li><strong>Streaming.</strong> Turn on <strong>Live performance dashboard</strong> to compare PC and tablet frame rates. If the tablet falls behind, try a lower frame rate or a smaller resolution.</li>
+          </ul>
+          <a class="text-link" href="../#screenshots">See the Windows controls <span aria-hidden="true">→</span></a>
+        </section>
+
+        <section id="updating" aria-labelledby="updating-title">
+          <h2 id="updating-title">Update both apps</h2>
+          <ol>
+            <li>Right-click the Second Monitor icon by the Windows clock and select <strong>Exit</strong>. Closing the window can leave it running in the tray.</li>
+            <li>Leave the tablet app installed. Unlock the tablet, connect it over USB and run the <a href="../downloads/#windows-installer">latest Windows installer</a>.</li>
+            <li>Select <strong>Install or update the tablet app over USB</strong> on the last page. To check the installed version, stop streaming and choose <strong>Tablet and tools → Identify tablet</strong>.</li>
+          </ol>
         </section>
 
         <section id="manual" aria-labelledby="manual-title">
@@ -126,14 +142,16 @@
 
         <section id="troubleshooting" aria-labelledby="troubleshooting-title">
           <h2 id="troubleshooting-title">Troubleshooting</h2>
-          <p>Click <strong>Check setup</strong> in Second Monitor to check ffmpeg, the selected encoder, tablet authorization, and the selected monitor. Find the results in the app’s log.</p>
+          <p>Stop streaming and click <strong>Check setup</strong> to test FFmpeg, the encoder, tablet authorization and the selected monitor. Read the results in <strong>Activity log</strong>.</p>
           <dl class="guide-problems">
             <dt>The tablet isn’t detected</dt>
-            <dd>Unlock the tablet, try a USB data cable, and check for the USB debugging prompt. If you have adb installed, <code>adb devices</code> should show the tablet as <code>device</code>.</dd>
+            <dd>Unlock the tablet, try a USB data cable and check for the USB debugging prompt. If several devices are connected, use <strong>Tablet and tools → Choose tablet</strong>. If you have adb installed, <code>adb devices</code> should show the tablet as <code>device</code>.</dd>
             <dt>The virtual display doesn’t appear</dt>
             <dd>Confirm the virtual display driver is installed and Windows can see the display. Click <strong>Refresh</strong> in Second Monitor and select the secondary display.</dd>
+            <dt>The tablet stays on “Reconnecting” after sleep</dt>
+            <dd>Unlock Windows and the tablet. If video doesn’t return, choose <strong>Stop streaming</strong>, then <strong>Refresh</strong>. Select the same virtual display and choose <strong>Connect monitor</strong> or <strong>Start streaming</strong>. If the tablet is still missing, reconnect the USB cable and run <strong>Check setup</strong>.</dd>
             <dt>The tablet screen is black</dt>
-            <dd>Switch <strong>Screen capture</strong> to <strong>Standard</strong> and try the <strong>CPU (libx264)</strong> encoder. Check the app log for ffmpeg errors.</dd>
+            <dd>Stop streaming, open <strong>Advanced settings</strong>, switch <strong>Capture method</strong> to <strong>Standard</strong> and try the <strong>CPU (libx264)</strong> encoder. Check the app log for ffmpeg errors.</dd>
             <dt>Windows are still on the tablet display</dt>
             <dd>Choose <strong>Disconnect monitor</strong> to return the windows to your remaining displays.</dd>
           </dl>

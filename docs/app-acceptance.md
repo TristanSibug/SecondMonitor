@@ -93,6 +93,11 @@ during drags, kill the test encoder mid-stream, and disconnect or resize the
 selected monitor. Exercise two monitors of equal resolution. Fail on the wrong
 desktop, stuck button, duplicate process, unexplained stream freeze or stale tap.
 
+While streaming, put Windows to sleep with the cable connected. Unlock the PC
+and confirm that video and touch return on the original display without a
+manual restart. Repeat with **Pause at Windows display timeout** on and off.
+Stop while the app is restoring the display and verify that it stays stopped.
+
 ### Q04 — Soak
 
 Stream moving content for four hours at 1080p60. At five-minute intervals record
@@ -127,11 +132,17 @@ version through Setup over USB. Check the installed version with **Identify
 tablet**, then verify the setting, video and touch. Record both versions and
 the result. Reinstalling the same version does not exercise a version upgrade.
 
-### Q07 — Website, deferred
+### Q07 — Website
 
-In a later website task, open the three pages at 320, 390 and 1280 CSS pixels.
-Check themed navigation, keyboard focus, anchors and download asset metadata
-against the published release. No website checks are part of these app changes.
+Open the home, setup and downloads pages at 320, 390, 768 and 1280 CSS pixels.
+Check for horizontal scrolling in both themes. Use the keyboard to skip to
+content, switch themes, navigate feature tabs, open all four screenshots,
+expand FAQ entries and follow the setup guide links. Reload and navigate
+between pages to check the theme preference. Repeat with reduced motion.
+
+Compare the three download links, file sizes and version labels with the
+latest GitHub release. Run `.github/scripts/sync-website-downloads.py` with
+the release JSON and check that an up-to-date page stays unchanged.
 
 ### Q08 — Hardware
 

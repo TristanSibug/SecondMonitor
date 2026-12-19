@@ -1,5 +1,5 @@
 (() => {
-  if (!CSS.supports('color', 'light-dark(black, white)')) return;
+  const canSwitch = CSS.supports('color', 'light-dark(black, white)');
 
   const key = 'secondmonitor-theme';
   const scheme = document.querySelector('meta[name="color-scheme"]');
@@ -8,6 +8,7 @@
   const motion = matchMedia('(prefers-reduced-motion: no-preference)');
   let control;
   let preference;
+  let followTheme;
 
   function applyTheme(value) {
     preference = value === 'dark' || value === 'light' ? value : null;
@@ -15,6 +16,7 @@
     const dark = preference ? preference === 'dark' : systemDark.matches;
     chromeColor.content = dark ? '#121e19' : '#f5f6ef';
 
+    followTheme?.(dark);
     if (control) {
       control.setAttribute('aria-pressed', String(dark));
       control.title = dark ? 'Switch to light theme' : 'Switch to dark theme';
@@ -33,13 +35,40 @@
     }
   }
 
-  try {
-    applyTheme(localStorage.getItem(key));
-  } catch {
-    applyTheme(null);
+  if (canSwitch) {
+    try {
+      applyTheme(localStorage.getItem(key));
+    } catch {
+      applyTheme(null);
+    }
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    const options = document.querySelector('.preview-options');
+    if (options) {
+      const link = document.querySelector('.preview-link');
+      const image = link.querySelector('img');
+      const buttons = options.querySelectorAll('button');
+      function select(button) {
+        for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+        const src = `assets/${button.dataset.image}.png`;
+        link.href = src;
+        image.src = src;
+        image.alt = button.dataset.alt;
+      }
+      // Follow the page theme until the visitor picks a specific screenshot.
+      followTheme = dark => select(buttons[dark ? 1 : 0]);
+      for (const button of buttons) {
+        button.addEventListener('click', () => {
+          followTheme = null;
+          select(button);
+        });
+      }
+      if (!canSwitch) followTheme(false);
+      options.hidden = false;
+    }
+
+    if (!canSwitch) return;
     control = document.querySelector('.theme-toggle');
     applyTheme(preference);
     control.hidden = false;
@@ -53,6 +82,7 @@
     });
   });
 
+  if (!canSwitch) return;
   systemDark.addEventListener('change', () => applyTheme(preference));
   window.addEventListener('storage', (event) => {
     if (event.key === key || event.key === null) applyTheme(event.newValue);

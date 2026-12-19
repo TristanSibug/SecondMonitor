@@ -20,6 +20,8 @@ const features = Array.from(featureDemo.children, (article) => {
   const panel = document.createElement('div');
   const copy = article.querySelector('p');
   const scene = sceneTemplate.content.firstElementChild.cloneNode(true);
+  panel.id = `feature-panel-${mode}`;
+  tab.setAttribute('aria-controls', panel.id);
   panel.className = 'demo-panel';
   panel.setAttribute('role', 'tabpanel');
   panel.setAttribute('aria-labelledby', tab.id);
