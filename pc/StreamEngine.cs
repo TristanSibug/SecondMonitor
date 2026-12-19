@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 // A fresh session owns every connection, encoder and worker for one Start/Stop run.
 // Late callbacks and cleanup from a stopped session cannot affect the next one.
@@ -9,13 +10,22 @@ sealed class StreamEngine
     volatile IStreamSession session;
     volatile AppSettings activeSettings;
     MonitorTarget activeScreen;
-    volatile bool displayOff;
+    volatile bool displayOff, suspended;
+    long lastWake = long.MinValue;
+    int restartPending;
+    CancellationTokenSource recovery;
+    readonly Func<AppSettings,MonitorTarget,CancellationToken,MonitorTarget?> resolveDisplay;
     string lastSerial;
     public event Action<string> Log;
     public event Action<string> Status;
     public event Action<HealthSample> Stats;
 
-    public StreamEngine(Func<string, IStreamSession> createSession) { this.createSession = createSession; }
+    public StreamEngine(Func<string, IStreamSession> createSession,
+        Func<AppSettings,MonitorTarget,CancellationToken,MonitorTarget?> resolveDisplay = null)
+    {
+        this.createSession = createSession;
+        this.resolveDisplay = resolveDisplay;
+    }
     public IStreamSession CurrentSession => session;
     public string ActiveTablet => session?.DeviceSerial ?? activeSettings?.TabletSerial;
     public bool HasActiveRun => activeSettings != null;
@@ -26,7 +36,8 @@ sealed class StreamEngine
         {
             if (HasActiveRun || ShutdownGuard.IsShuttingDown) return false;
             AppSettings snapshot = settings.Copy();
-            bool paused = snapshot.PauseAtDisplayTimeout && displayOff;
+            Interlocked.Exchange(ref restartPending, 0);
+            bool paused = suspended || (snapshot.PauseAtDisplayTimeout && displayOff);
             if (!paused && !StartSession(snapshot, screen)) return false;
             activeScreen = screen;
             activeSettings = snapshot;
@@ -34,19 +45,29 @@ sealed class StreamEngine
             return true;
         }
     }
-    public void ResumeAfterSleep()
+    // Record broadcasts immediately on the window thread. Windows can send both
+    // automatic and interactive resume for one wake, in either display state.
+    public bool ObserveSystemPower(int kind, long now)
     {
-        lock (lifecycle)
+        if (kind == 4) // PBT_APMSUSPEND
         {
-            if (activeSettings == null || ShutdownGuard.IsShuttingDown ||
-                (displayOff && activeSettings.PauseAtDisplayTimeout)) return;
-            if (session != null) StopSession();
-            if (!StartSession(activeSettings, activeScreen))
-            {
-                activeSettings = null;
-                Status?.Invoke("Resume failed. Press Start to retry.");
-            }
+            suspended = true;
+            lastWake = long.MinValue;
+            Interlocked.Exchange(ref restartPending, 1);
+            return true;
         }
+        if (kind is not (6 or 7 or 18)) return false;
+        // An automatic wake can be a background task. Only an interactive
+        // wake or display-on notification should override a paused screen.
+        bool on = kind != 18 && ObserveDisplayPower(false, now);
+        bool fresh = suspended || lastWake == long.MinValue || now - lastWake > 10000;
+        if (fresh)
+        {
+            lastWake = now;
+            if (!suspended && HasActiveRun) Interlocked.Exchange(ref restartPending, 1);
+        }
+        suspended = false;
+        return fresh || on;
     }
 
     public void Stop()
@@ -55,6 +76,8 @@ sealed class StreamEngine
         {
             bool wasRunning = HasActiveRun;
             activeSettings = null;
+            recovery?.Cancel();
+            recovery = null;
             if (session != null) StopSession();
             else if (wasRunning) Status?.Invoke("Stopped");
         }
@@ -62,31 +85,74 @@ sealed class StreamEngine
 
     // Record updates on the window thread. Workers reconcile the latest state
     // once they acquire the lifecycle lock.
-    public bool ObserveDisplayPower(bool isOff)
+    public bool ObserveDisplayPower(bool isOff, long? now = null)
     {
         if (displayOff == isOff) return false;
+        // Display-on can precede the resume broadcast even without a suspend
+        // notification. A paused session will already get a fresh encoder.
+        if (!isOff && session == null && activeSettings?.PauseAtDisplayTimeout == true)
+            lastWake = now ?? Environment.TickCount64;
         displayOff = isOff;
         return true;
     }
 
+    bool Paused => suspended || (displayOff && activeSettings?.PauseAtDisplayTimeout == true);
+
     public void ApplyDisplayPower()
     {
+        AppSettings run;
+        MonitorTarget previous;
+        using var attempt = new CancellationTokenSource();
         lock (lifecycle)
         {
-            if (activeSettings?.PauseAtDisplayTimeout != true || ShutdownGuard.IsShuttingDown) return;
-            if (displayOff)
+            if (!HasActiveRun || ShutdownGuard.IsShuttingDown) return;
+            bool restart = Interlocked.Exchange(ref restartPending, 0) != 0;
+            if (Paused || restart)
             {
-                if (session == null) return;
-                StopSession();
-                ShowDisplayPaused();
-            }
-            else if (session == null)
-            {
-                bool resumed = false;
-                try { resumed = StartSession(activeSettings, activeScreen); }
-                finally
+                recovery?.Cancel();
+                recovery = null;
+                if (session != null)
                 {
-                    if (!resumed)
+                    if (activeSettings.TabletSerial == "" && session.DeviceSerial is string serial)
+                        activeSettings.TabletSerial = serial;
+                    StopSession();
+                }
+                if (Paused) { ShowDisplayPaused(); return; }
+            }
+            if (session != null || recovery != null) return;
+            recovery = attempt;
+            run = activeSettings;
+            previous = activeScreen;
+            Status?.Invoke("Restoring display…");
+        }
+
+        // Never hold the lifecycle lock while Windows is rebuilding its desktop.
+        // Stop, shutdown, and a second sleep can cancel this attempt.
+        try
+        {
+            MonitorTarget? target = resolveDisplay == null ? previous : resolveDisplay(run, previous, attempt.Token);
+            lock (lifecycle)
+            {
+                if (recovery != attempt || attempt.IsCancellationRequested || Paused ||
+                    ShutdownGuard.IsShuttingDown || activeSettings != run) return;
+                if (target == null)
+                {
+                    Log?.Invoke("Saved display did not return after wake. Check Windows display settings and press Refresh.");
+                    return;
+                }
+                activeScreen = target.Value;
+                StartSession(run, activeScreen);
+            }
+        }
+        catch (OperationCanceledException) when (attempt.IsCancellationRequested) { }
+        finally
+        {
+            lock (lifecycle)
+            {
+                if (recovery == attempt)
+                {
+                    recovery = null;
+                    if (session == null && activeSettings == run && !Paused && !ShutdownGuard.IsShuttingDown)
                     {
                         activeSettings = null;
                         Status?.Invoke("Could not resume streaming. Press Start to retry.");

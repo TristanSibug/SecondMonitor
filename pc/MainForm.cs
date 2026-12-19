@@ -100,6 +100,7 @@ partial class MainForm : Form
     volatile bool showRequested = false;   // set when a second copy of the program asks us to show the window
     System.Windows.Forms.Timer showTimer;  // checks that flag a few times a second
     EventHandler displayChangedHandler;
+    Microsoft.Win32.SessionSwitchEventHandler sessionSwitchHandler;
     Microsoft.Win32.SessionEndingEventHandler sessionEndingHandler; // told when Windows shuts down / logs off
     IntPtr displayPowerRegistration;
 
@@ -132,6 +133,8 @@ partial class MainForm : Form
     // ==================================================================
     public MainForm()
     {
+        settings = AppSettings.Load();
+        monitorConfiguration = new WindowsMonitorConfiguration(settings.MonitorName);
         engine = new StreamEngine(serial => {
             var session = new StreamSession(serial, usb);
             session.ReportDecoder += report => {
@@ -139,9 +142,8 @@ partial class MainForm : Form
                 RunOnUi(() => DecoderUpdate(device,report));
             };
             return session;
-        });
-        settings = AppSettings.Load();
-        monitorConfiguration = new WindowsMonitorConfiguration(settings.MonitorName);
+        }, (run, previous, token) => MonitorActivation.RestoreAfterWake(monitorConfiguration,
+            run, previous, token, message => RunOnUi(() => AppendLog(message))));
 
         // If "start hidden in the tray" is ticked, the window must not appear when the program opens
         allowVisible = !settings.StartInTray;
@@ -189,6 +191,15 @@ partial class MainForm : Form
         FormClosing += OnFormClosing;
         displayChangedHandler = delegate { RunOnUi(delegate { engine.DisplayChanged(); RefreshMonitors(); }); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += displayChangedHandler;
+        // Some drivers omit the display-on broadcast when unlocking after sleep.
+        sessionSwitchHandler = (_, args) => {
+            if (args.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock)
+                RunOnUi(() => {
+                    if (!appClosing.IsCancellationRequested && engine.ObserveDisplayPower(false))
+                        ApplyDisplayPowerAsync();
+                });
+        };
+        Microsoft.Win32.SystemEvents.SessionSwitch += sessionSwitchHandler;
 
         // Windows tells us BEFORE it shuts down or logs off. React at once: stop using adb
         // (Windows cannot start programs any more) and tell the tablet app to close itself.
@@ -1342,15 +1353,22 @@ partial class MainForm : Form
             message.Result = (IntPtr)1;
             return;
         }
-        // WM_POWERBROADCAST / PBT_APMRESUMEAUTOMATIC
-        if (message.Msg == 0x218 && message.WParam.ToInt32() == 18 && !appClosing.IsCancellationRequested)
-            ApplyDisplayPowerAsync(true);
+        if (message.Msg == 0x218 && !appClosing.IsCancellationRequested &&
+            engine.ObserveSystemPower(message.WParam.ToInt32(), Environment.TickCount64))
+        {
+            if (message.WParam != (IntPtr)4)
+            {
+                usb.Wake(Environment.TickCount64);
+                nextInfo = nextPoll = 0;
+            }
+            ApplyDisplayPowerAsync();
+        }
         base.WndProc(ref message);
     }
 
-    async void ApplyDisplayPowerAsync(bool wake = false)
+    async void ApplyDisplayPowerAsync()
     {
-        try { await Task.Run(wake ? engine.ResumeAfterSleep : engine.ApplyDisplayPower, appClosing.Token); }
+        try { await Task.Run(engine.ApplyDisplayPower, appClosing.Token); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!IsDisposed) AppendLog("Display power change failed: " + ex.Message); }
         finally
@@ -1402,6 +1420,7 @@ partial class MainForm : Form
 
         Microsoft.Win32.SystemEvents.SessionEnding -= sessionEndingHandler;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= displayChangedHandler;
+        Microsoft.Win32.SystemEvents.SessionSwitch -= sessionSwitchHandler;
         showTimer.Stop();
         showTimer.Dispose();
         optionHelp.Dispose();

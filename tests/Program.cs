@@ -412,10 +412,84 @@ Test("resume replaces the encoder only for an active run", () =>
     var sessions = new List<FakeSession>();
     var engine = new StreamEngine(serial => { var s = new FakeSession(serial); sessions.Add(s); return s; });
     engine.Start(new AppSettings(),default);
-    for (int i=0; i<100; i++) engine.ResumeAfterSleep();
+    for (int i=0; i<100; i++)
+    {
+        engine.ObserveSystemPower(4, i*100);
+        if (i%2 == 0) engine.ApplyDisplayPower();
+        engine.ObserveSystemPower(18, i*100+10);
+        engine.ApplyDisplayPower();
+        engine.ObserveSystemPower(7, i*100+20);
+        engine.ApplyDisplayPower();
+    }
     engine.Stop();
-    engine.ResumeAfterSleep();
+    engine.ObserveSystemPower(18, 30000);
+    engine.ApplyDisplayPower();
     Check(sessions.Count==101 && sessions.All(s=>s.Stops==1),"lost lifecycle ownership");
+});
+Test("background resume respects display pause, interactive resume clears stale off and keeps the tablet", () =>
+{
+    var sessions = new List<FakeSession>();
+    var engine = new StreamEngine(_ => { var s = new FakeSession("tablet-A"); sessions.Add(s); return s; });
+    engine.Start(new AppSettings { PauseAtDisplayTimeout = true },default);
+    engine.ObserveDisplayPower(true);
+    engine.ObserveSystemPower(4, 100);
+    engine.ApplyDisplayPower();
+    engine.ObserveSystemPower(18, 200);
+    engine.ApplyDisplayPower();
+    Check(sessions.Count == 1 && engine.CurrentSession == null, "background wake turned the screen back on");
+    Check(engine.ObserveSystemPower(7, 300), "interactive resume ignored");
+    engine.ApplyDisplayPower();
+    Check(sessions.Count == 2 && sessions.Last().StartedSettings.TabletSerial == "tablet-A", "lost the tablet");
+    engine.ObserveDisplayPower(true);
+    engine.ApplyDisplayPower();
+    engine.ObserveDisplayPower(false, 20000);
+    engine.ApplyDisplayPower();
+    engine.ObserveSystemPower(18, 20100);
+    engine.ApplyDisplayPower();
+    Check(sessions.Count == 3, "display-on before resume restarted twice");
+    engine.Stop();
+});
+Test("wake rechecks the saved monitor, its new name and stable coordinates before streaming", () =>
+{
+    var displays = new FakeMonitorConfiguration();
+    var screen = displays.Monitors[2];
+    screen.Identity = "Tablet-Display";
+    screen.Attached = false;
+    screen.Bounds = new System.Drawing.Rectangle(100, -800, 1280, 800);
+    var previous = new MonitorTarget("secondary", default);
+    var run = new AppSettings { MonitorIdentity = "tablet-display", ReconnectMonitor = false };
+    MonitorTarget? Restore() => MonitorActivation.RestoreAfterWake(displays, run, previous, default, _ => {}, 0, 8);
+    Check(Restore() == null && displays.Changes.Count == 0, "reconnected despite opt-out or used stale name");
+    run.ReconnectMonitor = true;
+    var result = Restore();
+    Check(result?.DeviceName == "other" && result?.Bounds == screen.Bounds &&
+        displays.Changes.SequenceEqual(new[]{"other:True"}), "failed to restore the secondary display");
+    screen.Identity = "unrelated";
+    displays.Monitors[1].Bounds = screen.Bounds;
+    Check(Restore() == null, "switched to another display after renumbering");
+});
+Test("Stop cancels a pending display restore without blocking or replacing the next run", () =>
+{
+    using var waiting = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    int starts = 0;
+    bool cancelled = false;
+    var engine = new StreamEngine(_ => { starts++; return new FakeSession("tablet"); },
+        (_, previous, token) => {
+            waiting.Set();
+            release.Wait(3000);
+            cancelled = token.IsCancellationRequested;
+            return previous;
+        });
+    engine.Start(new AppSettings(),default);
+    engine.ObserveSystemPower(18, 0);
+    var recovery = Task.Run(engine.ApplyDisplayPower);
+    Check(waiting.Wait(3000), "did not start restoring");
+    engine.Stop();
+    Check(engine.Start(new AppSettings(),default), "manual restart blocked");
+    release.Set();
+    Check(recovery.Wait(3000) && cancelled && starts == 2 && engine.HasActiveRun, "stale recovery ran");
+    engine.Stop();
 });
 Test("tablet detection selects the correct aspect and refresh rate", () =>
 {

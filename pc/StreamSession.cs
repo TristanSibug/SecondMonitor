@@ -409,7 +409,7 @@ class StreamSession : IStreamSession
         if (!string.IsNullOrEmpty(settings.MonitorIdentity))
         {
             DesktopMonitor match = Array.Find(DisplayTopology.ListMonitors(monitorDeviceName,null,null),
-                d => d.Attached && d.Identity == settings.MonitorIdentity);
+                d => d.Attached && string.Equals(d.Identity, settings.MonitorIdentity, StringComparison.OrdinalIgnoreCase));
             if (match == null) { monitorMissing = true; return false; }
             monitorDeviceName = match.DeviceName;
         }
