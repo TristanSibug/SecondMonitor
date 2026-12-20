@@ -52,6 +52,7 @@ class AppSettings
     public bool StreamOnlyAfterReconnect;
     public bool StartAfterReconnect => AutoStartStreaming || StreamOnlyAfterReconnect;
     public string TabletSerial = "";
+    public string TabletModel = ""; // Last known display name for the offline selection.
     public int OffsetX = 0;
     public int OffsetY = 0;
     public bool DarkTheme;
@@ -144,6 +145,7 @@ class AppSettings
             else if (name == "ReconnectMonitor" && bool.TryParse(value, out flag)) { s.ReconnectMonitor = flag; hasStartupPolicy = true; }
             else if (name == "StreamOnlyAfterReconnect" && bool.TryParse(value, out flag)) s.StreamOnlyAfterReconnect = flag;
             else if (name == "TabletSerial" && TabletInfo.ValidSerial(value)) s.TabletSerial = value;
+            else if (name == "TabletModel") s.TabletModel = TabletInfo.CleanModel(value);
             else if (name == "OffsetX" && int.TryParse(value, out number)) s.OffsetX = Math.Clamp(number,-200,200);
             else if (name == "OffsetY" && int.TryParse(value, out number)) s.OffsetY = Math.Clamp(number,-200,200);
             else if (name == "DarkTheme" && bool.TryParse(value, out flag)) s.DarkTheme = flag;
@@ -242,7 +244,10 @@ class AppSettings
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllLines(temp, Lines());
+            // Keep cached device metadata out of the versioned settings export.
+            var lines = Lines();
+            string model = TabletInfo.CleanModel(TabletModel);
+            File.WriteAllLines(temp, TabletSerial != "" && model != "" ? lines.Append("TabletModel=" + model) : lines);
             if (File.Exists(path))
             {
                 bool valid = Parse(File.ReadAllLines(path)) != null;

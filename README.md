@@ -205,8 +205,8 @@ to stop streaming to switch tablets, but touch calibration needs a live stream.
 
 | Menu item | What you can do |
 |---|---|
-| Choose tablet | Remember an authorized tablet by its ADB serial or switch back to automatic selection. |
-| Identify tablet | Check the model, Android version, screen size and installed APK version. |
+| Choose tablet | Pick a tablet by model and the last four characters of its serial. If two endings match, the menu shows more characters. |
+| Identify tablet | Check the full ADB serial, model, Android version, screen size and installed APK version. |
 | Match tablet resolution | Pick a supported Windows mode close to the tablet’s display size. |
 | Install bundled APK | Install the tablet app that came with the Windows installer over USB. |
 | Touch tools | Test Windows touch, calibrate it or reset a correction. |

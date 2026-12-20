@@ -273,6 +273,12 @@ partial class MainForm
             TabletInfo t = await Task.Run(() => TabletInfo.Read(Adb,settings.TabletSerial));
             if (IsDisposed || isRunningNow || changingMonitor) return;
             ShowTablet(t);
+            if (action == "Identify tablet")
+            {
+                MessageBox.Show(this, tabletLabel.Text + Environment.NewLine + "ADB serial   " + t.Serial,
+                    "Identify tablet", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (action.StartsWith("Match"))
             {
                 ModeInfo best = t.BestMode(resolutionBox.Items.OfType<ModeInfo>(), (int)fpsBox.Value);
@@ -284,6 +290,7 @@ partial class MainForm
                 ReadControlsIntoSettings();
                 var profile = settings.Copy();
                 profile.TabletSerial = t.Serial;
+                profile.TabletModel = t.Model;
                 profile.ProfileName = AppSettings.Load(t.Profile).ProfileName;
                 if (profile.ProfileName == "") profile.ProfileName = new string(t.Model.Where(c=>!char.IsControl(c)).Take(64).ToArray()).Trim();
                 SaveSettings(true,profile:t.Profile,data:profile);

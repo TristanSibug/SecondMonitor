@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -9,6 +10,7 @@ partial class MainForm
 {
     readonly ToolStripMenuItem devicesMenu = new("Choose tablet");
     string[] devices = Array.Empty<string>();
+    Dictionary<string,string> deviceModels = new();
     TabletInfo tablet;
     long nextInfo;
     string matchedSerial;
@@ -73,15 +75,20 @@ partial class MainForm
 
         menu.Opening += (_,_) => {
             while (devicesMenu.DropDownItems.Count != 0) devicesMenu.DropDownItems[0].Dispose();
-            foreach (string serial in new[]{""}.Concat(devices.Append(settings.TabletSerial).Distinct().Where(x=>x!="")))
+            var choices = devices.Append(settings.TabletSerial).Where(x => x != "").Distinct().ToArray();
+            foreach (string serial in choices.Prepend(""))
             {
-                var entry = new ToolStripMenuItem(serial == "" ? "Automatic • one tablet only" :
-                    serial + (devices.Contains(serial) ? "" : " (offline)")) {
+                deviceModels.TryGetValue(serial, out string model);
+                if (tablet?.Serial == serial && tablet.Model != "") model = tablet.Model;
+                if (serial == settings.TabletSerial && string.IsNullOrEmpty(model)) model = settings.TabletModel;
+                string label = TabletInfo.MenuLabel(serial, model, choices, devices.Contains(serial));
+                var entry = new ToolStripMenuItem(label.Replace("&", "&&")) {
                     Checked = settings.TabletSerial == serial, Padding = new Padding(8,6,8,6)
                 };
                 entry.Click += (_,_) => {
                     if (isRunningNow || working) return;
                     settings.TabletSerial = serial;
+                    settings.TabletModel = serial == "" ? "" : model ?? "";
                     matchedSerial = null;
                     tablet = null;
                     tabletLabel.Text = "";
@@ -154,7 +161,7 @@ partial class MainForm
         {
             var token = appClosing.Token;
             CommandResult Adb(string cmd) => AdbDiscovery.Shared.Run(cmd, token);
-            var result = engine.CurrentSession != null ? usb.Latest : await Task.Run(() => Adb("devices"));
+            var result = engine.CurrentSession != null ? usb.Latest : await Task.Run(() => Adb("devices -l"));
             if (result == null || result.Cancelled || generation != usb.Generation) return;
             if (isRunningNow && result == lastSeen && Environment.TickCount64 < nextInfo) return;
             lastSeen = result;
@@ -165,6 +172,7 @@ partial class MainForm
                 matchedSerial = null;
                 lastDecoder = null;
                 devices = Array.Empty<string>();
+                deviceModels.Clear();
                 UpdateMonitorControls();
                 tablet = null;
                 string status = AdbDiscovery.Status(result);
@@ -179,7 +187,10 @@ partial class MainForm
             string notice = AdbDiscovery.Shared.ServerNotice;
             if (notice != "" && lastServerNotice != notice) AppendLog(notice);
             lastServerNotice = notice;
-            var detected = TabletInfo.Devices(result.Output);
+            deviceModels = TabletInfo.DeviceModels(result.Output);
+            var detected = deviceModels.Keys.ToArray();
+            if (deviceModels.TryGetValue(settings.TabletSerial, out string model) && model != "")
+                settings.TabletModel = model;
             if (!devices.SequenceEqual(detected))
             {
                 devices = detected;
@@ -248,6 +259,7 @@ partial class MainForm
     void ShowTablet(TabletInfo info)
     {
         tablet = info;
+        if (settings.TabletSerial == info.Serial && info.Model != "") settings.TabletModel = info.Model;
         string warning = TabletInfo.Warning(info.Version);
         tabletLabel.Text = (warning == "" ? "" : warning+" • ")+info.Model+" • Android "+info.Android+
             " • "+info.Width+" × "+info.Height+" • APK "+(info.Version == "" ? "unknown" : info.Version);

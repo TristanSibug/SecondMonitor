@@ -273,17 +273,47 @@ Test("preferred tablet selection is deterministic and never substitutes a differ
     Check(TabletInfo.Warning("1.0")!="" && TabletInfo.Warning("1.1")=="" && TabletInfo.Warning("1.2")=="" && TabletInfo.Warning("2.0")!="","version mismatch");
     Check(!TabletInfo.ValidSerial("a -s b"),"invalid serial accepted");
 });
+Test("tablet menu uses models for authorized devices and retains unambiguous serials", () =>
+{
+    var models = TabletInfo.DeviceModels("List of devices attached\r\n" +
+        "oneaa42     device product:tab model:SM-T805 device:tab transport_id:1\r\n" +
+        "twode78\tdevice model:Galaxy_Tab_S9 transport_id:2\n" +
+        "bad id device model:Wrong\nlocked unauthorized model:Locked\noff offline model:Old\n" +
+        "xyz\tdevice\r\n");
+    var choices = models.Keys.ToArray();
+    Check(choices.SequenceEqual(new[]{"oneaa42","twode78","xyz"}), "unexpected tablets");
+    Check(TabletInfo.MenuLabel("", null, choices, false) == "Automatic • one tablet only", "automatic option lost");
+    Check(TabletInfo.MenuLabel("oneaa42", models["oneaa42"], choices, true) == "SM-T805 • aa42", "model missing");
+    Check(TabletInfo.MenuLabel("twode78", models["twode78"], choices, false) == "Galaxy Tab S9 • de78 (offline)", "offline label");
+    Check(TabletInfo.MenuLabel("xyz", models["xyz"], choices, true) == "Tablet • xyz", "short serial fallback");
+    string[] same = { "serial1abcd", "serial2abcd" };
+    Check(TabletInfo.MenuLabel(same[0], "Tablet", same, true) == "Tablet • 1abcd" &&
+        TabletInfo.MenuLabel(same[1], "Tablet", same, true) == "Tablet • 2abcd", "ambiguous suffixes");
+    Check(TabletInfo.Select(same,"1abcd") == null && TabletInfo.Select(same,same[1]) == same[1], "abbreviated selection");
+});
+Test("detailed tablet discovery preserves the model query when switching ADB ports", () =>
+{
+    var calls = new List<string>();
+    var adb = new AdbDiscovery((command, timeout, token) => {
+        calls.Add(command);
+        return calls.Count == 1 ? new CommandResult { Started=true, ExitCode=1, Output="protocol fault" }
+            : new CommandResult { Started=true, ExitCode=0, Output="List of devices attached\na device model:Pixel_Tablet\n" };
+    }, true);
+    var models = TabletInfo.DeviceModels(adb.Run("devices -l",default).Output);
+    Check(calls.SequenceEqual(new[]{"devices -l","-P 15037 devices -l"}) && models["a"] == "Pixel Tablet", "model query lost");
+});
 Test("saved tablet, calibration and startup options recover from backup", () =>
 {
     string dir = Directory.CreateTempSubdirectory().FullName;
     try
     {
         string path = Path.Combine(dir,"prefs");
-        var saved = new AppSettings { TabletSerial="abc", OffsetX=-15, OffsetY=17,
+        var saved = new AppSettings { TabletSerial="abc", TabletModel="SM-T805", OffsetX=-15, OffsetY=17,
             ReconnectMonitor=false, AutoStartStreaming=true };
         Check(saved.Save(path) && saved.Save(path),"save failed");
         File.WriteAllText(path,"broken");
         var copy = AppSettings.Load(path);
+        Check(copy.TabletModel=="SM-T805" && !saved.Export().Any(line => line.StartsWith("TabletModel=")), "local tablet model cache");
         Check(copy.TabletSerial=="abc" && copy.OffsetX==-15 && copy.OffsetY==17 &&
             !copy.ReconnectMonitor && copy.AutoStartStreaming,"preferences lost");
         Check(!saved.Save(Path.Combine(path,"bad")),"save failure hidden");

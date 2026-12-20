@@ -77,7 +77,18 @@ partial class MainForm
         Check(top.Length == 8 && groups.Length == 4 &&
             groups.SelectMany(g => g.DropDownItems.OfType<ToolStripMenuItem>()).Select(i => i.Text).Distinct().Count() == 14,
             "Tablet and tools keeps all commands in eight rows with four groups");
+        form.devices = new[] { "usb0001", "usb0002" };
+        form.deviceModels = TabletInfo.DeviceModels("usb0001 device model:SM-T805\nusb0002 device model:Pixel_Tablet\n");
+        form.settings.TabletSerial = "usb0003";
+        form.settings.TabletModel = "My tablet";
         menu.Show(form.tools,Point.Empty);
+        var choices = form.devicesMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
+        Check(choices.Select(c => c.Text).SequenceEqual(new[]{"Automatic • one tablet only",
+            "SM-T805 • 0001", "Pixel Tablet • 0002", "My tablet • 0003 (offline)"}) &&
+            choices.Single(c => c.Checked) == choices.Last(), "Tablet menu names connected devices and checks the offline selection");
+        form.devices = Array.Empty<string>();
+        form.deviceModels.Clear();
+        form.settings.TabletSerial = form.settings.TabletModel = "";
         foreach (var group in groups)
         {
             group.ShowDropDown();

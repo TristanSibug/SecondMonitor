@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -21,6 +22,33 @@ sealed class TabletInfo
     public static string[] Devices(string output) => Regex.Matches(output,
         @"(?m)^([a-zA-Z0-9._:-]{1,128})[ \t]+device[ \t]*\r?$")
         .Select(m => m.Groups[1].Value).Distinct().ToArray();
+
+    // ADB's long listing includes every authorized model, even before a
+    // tablet is selected. Keep serials intact for selection and profile lookup.
+    public static Dictionary<string,string> DeviceModels(string output)
+    {
+        var models = new Dictionary<string,string>();
+        foreach (Match row in Regex.Matches(output,
+            @"(?m)^([a-zA-Z0-9._:-]{1,128})[ \t]+device(?:[ \t]+([^\r\n]*))?\r?$"))
+        {
+            string value = Regex.Match(row.Groups[2].Value, @"(?:^|\s)model:(\S+)").Groups[1].Value;
+            models[row.Groups[1].Value] = CleanModel(value.Replace('_', ' '));
+        }
+        return models;
+    }
+
+    public static string CleanModel(string model) =>
+        string.IsNullOrWhiteSpace(model) || model.Length > 64 || model.Any(char.IsControl) ? "" : model.Trim();
+
+    public static string MenuLabel(string serial, string model, string[] choices, bool online)
+    {
+        if (serial == "") return "Automatic • one tablet only";
+        int length = Math.Min(4, serial.Length);
+        while (length < serial.Length && choices.Any(other => other != serial &&
+            other.EndsWith(serial[^length..], StringComparison.Ordinal))) length++;
+        string name = CleanModel(model);
+        return (name == "" ? "Tablet" : name) + " • " + serial[^length..] + (online ? "" : " (offline)");
+    }
 
     public static string Select(string[] devices, string preferred) =>
         string.IsNullOrEmpty(preferred) ? (devices.Length == 1 ? devices[0] : null)
@@ -51,7 +79,7 @@ sealed class TabletInfo
             var result = adb("-s " + serial + " shell " + command);
             return result.Success ? result.Output.Trim() : "";
         }
-        string model = Query("getprop ro.product.model");
+        string model = CleanModel(Query("getprop ro.product.model"));
         string android = Query("getprop ro.build.version.release");
         string sizes = Query("wm size");
         const string dimensions = @"\b([0-9]{2,5})x([0-9]{2,5})\b";

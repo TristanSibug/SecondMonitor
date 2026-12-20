@@ -38,14 +38,14 @@ sealed class AdbDiscovery
 
     public CommandResult Run(string arguments, CancellationToken token, int timeout = 3000)
     {
-        if (arguments != "devices") return execute(Args(arguments, alternate), timeout, token);
+        if (arguments is not ("devices" or "devices -l")) return execute(Args(arguments, alternate), timeout, token);
         // The dashboard, startup worker and setup check can overlap at sign-in.
         // Let one scan start the server before another tries to launch a daemon.
         try { scans.Wait(token); }
         catch (OperationCanceledException) { return new CommandResult { Cancelled = true }; }
         try
         {
-            CommandResult Scan(bool useAlternate) => execute(Args("devices", useAlternate), TimeoutMs, token);
+            CommandResult Scan(bool useAlternate) => execute(Args(arguments, useAlternate), TimeoutMs, token);
             var result = Scan(alternate);
             if (!allowFallback || !ServerFailure(result) || token.IsCancellationRequested || ShutdownGuard.IsShuttingDown)
                 return result;
