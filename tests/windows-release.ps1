@@ -48,14 +48,15 @@ try {
         throw 'The rejected build changed the installer inputs or outputs.'
     }
 
+    # Start the successful build without a legacy APK in the installer folder.
+    Remove-Item -LiteralPath installer/SecondMonitor.apk
     # Trust the disposable certificate only in this isolated copy.
     Set-Content android/v1.1-certificate.sha256 $digest -Encoding ascii
     Test-Build build-installer.bat
     $release = Get-Item android/app/build/outputs/apk/release/SecondMonitor-*.apk
     $hash = (Get-FileHash $release.FullName).Hash
-    foreach ($file in @('installer/SecondMonitor.apk', "$dir/$($release.Name)")) {
-        if ((Get-FileHash $file).Hash -ne $hash) { throw "Incorrect APK at $file" }
-    }
+    if (Test-Path -LiteralPath installer/SecondMonitor.apk) { throw 'Unexpected duplicate APK in installer.' }
+    if ((Get-FileHash "$dir/$($release.Name)").Hash -ne $hash) { throw 'Incorrect release APK.' }
     $manifest = & "$tools/aapt.exe" dump badging $release.FullName
     if ($LASTEXITCODE -or ($manifest -match 'application-debuggable')) { throw 'Invalid release APK.' }
     if (!(Test-Path "$dir/SecondMonitorSetup-$windows.exe") -or !(Test-Path "$dir/SecondMonitor-$windows.exe") -or

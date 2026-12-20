@@ -91,8 +91,6 @@ try {
         throw 'Inno Setup failed to build the installer.'
     }
 
-    # Never use an existing app folder or APK as an input to the release build.
-    Copy-Item -LiteralPath $apk -Destination "$PSScriptRoot\SecondMonitor.apk" -Force
     Publish-ReleaseFiles $releaseDir @($apk, "$stage\portable\$portableName", "$stage\$setupName")
     Write-Host "`nBuild successful. Release files in $releaseDir"
     Write-Host "  $setupName"

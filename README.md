@@ -1,4 +1,4 @@
-<p align="center"><img src="Logo.png" width="128" alt="Second Monitor logo"></p>
+<p align="center"><img src="docs/assets/Logo.png" width="128" alt="Second Monitor logo"></p>
 <h1 align="center">Second Monitor</h1>
 
 <p align="center">
@@ -440,7 +440,8 @@ put the compiler on PATH or set `ISCC` to the full path of `ISCC.exe`.
 
 On the PC with the original Android signing key, run `build-installer.bat`
 from the repository root. This single script builds both apps, verifies the
-APK and bundles it into Setup. It handles copying and renaming the APK.
+APK and bundles it into Setup. You can delete any leftover
+`installer\SecondMonitor.apk` from earlier builds.
 
 The script checks the Android package, version and signing certificate.
 It stops if debugging is enabled or the certificate differs from the one

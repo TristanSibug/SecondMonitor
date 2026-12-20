@@ -69,13 +69,13 @@ jobs:
       - name: Download the released tablet app
         shell: pwsh
         run: |
-          # Reuse the Android APK published with v1.5.1 for this Windows update.
-          $apk = 'installer/SecondMonitor.apk'
+          # Use the Android v1.1 APK published with v1.5.1 for compatibility testing.
+          $apk = Join-Path $env:RELEASE_DIR 'SecondMonitor-1.1.apk'
           Invoke-WebRequest -Uri 'https://github.com/TristanSibug/SecondMonitor/releases/download/v1.5.1/SecondMonitor.apk' -OutFile $apk
           if ((Get-FileHash -Path $apk -Algorithm SHA256).Hash -ne 'bf286feade89a42f93c2d945ef6ba0c30159a546e5cc8120e0d09b859b38372d') {
             throw 'The released tablet APK failed SHA-256 verification.'
           }
-          Copy-Item $apk "$env:RELEASE_DIR/SecondMonitor-1.1.apk"
+          "COMPAT_APK=$apk" >> $env:GITHUB_ENV
 
       - name: Install Inno Setup 7
         shell: pwsh
@@ -102,10 +102,10 @@ jobs:
       - name: Test the local release builder with a temporary Android key
         run: ./tests/windows-release.ps1
 
-      - name: Build the compatibility installer with the last published APK (1.1)
+      - name: Build the compatibility installer with Android v1.1
         shell: pwsh
         run: |
-          & $env:ISCC "/O$env:RELEASE_DIR" installer/SecondMonitor.iss
+          & $env:ISCC "/DTabletApk=$env:COMPAT_APK" "/O$env:RELEASE_DIR" installer/SecondMonitor.iss
           exit $LASTEXITCODE
 
       - name: Upload compatibility build only (tablet 1.1)
