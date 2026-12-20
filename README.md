@@ -379,35 +379,41 @@ hardware decoder to display it. Touch events travel back over the same cable.
 
 ## Build from source
 
-For local testing, build the [Windows app](#windows-app) or the
-[Android app](#android-app) separately. To build all three release files
-with the original signing key, see [Windows installer](#windows-installer).
+To build the installer, portable Windows app and signed APK together, run
+`build-installer.bat` from the repository root. See [Windows installer](#windows-installer)
+for the required tools and signing key. For local testing, you can build either
+app separately with the commands below.
 
 ### Windows app
 
 Install the .NET 10 SDK. Right-click the Second Monitor tray icon and select
-**Exit** before rebuilding. From the repository root, run either script.
+**Exit** before rebuilding. For a single test EXE, run this in PowerShell
+from the repository root.
 
+```powershell
+dotnet publish pc -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:LocalBuild=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o app-single
 ```
-build-exe.bat           builds the app folder
-build-single-file.bat   builds app-single\SecondMonitor-local.exe
-```
 
-Both builds need the .NET 10 Desktop Runtime to run. The first build downloads
-missing packages, including NAudio, from NuGet.org. Keep the files beside
-`app\SecondMonitor.exe` together if you use the folder build.
+Open `app-single\SecondMonitor-local.exe`. Look for **Local build** and an
+eight-character ID in the title bar. If the window starts hidden, double-click
+the tray icon. The Start menu shortcut opens the installed version.
 
-Open `app\SecondMonitor.exe` or `app-single\SecondMonitor-local.exe` directly.
-Look for **Local build** and an eight-character ID in the title bar. If the
-window starts hidden, double-click the tray icon. The Start menu shortcut
-opens the installed version. Release builds use `SecondMonitor-<version>.exe`.
+For a folder build, run `dotnet publish pc -c Release -p:LocalBuild=true -o app`.
+Open `app\SecondMonitor.exe` and keep the files beside it together. Both builds
+need the .NET 10 Desktop Runtime. The first build downloads missing packages,
+including NAudio, from NuGet.org.
 
 ### Android app
 
 Install Android Studio. In SDK Manager, install Android SDK Platform 37 and
-Build-Tools 36.0.0. Double-click `build-apk.bat` or run `.\build-apk.bat` in
-PowerShell from the repository root. The script checks for a JDK with
-`javac.exe` and `jlink.exe` and prints the output path.
+Build-Tools 36.0.0. To build a debug APK, open **Command Prompt** in the
+repository root and run the following commands. The first selects a full JDK
+with `javac.exe` and `jlink.exe` for this session.
+
+```bat
+call android\build-env.bat
+call android\gradlew.bat -p android "-Dorg.gradle.java.home=%JAVA_HOME%" :app:assembleDebug
+```
 
 The current debug build is `android\app\build\outputs\apk\debug\SecondMonitor-1.2-debug.apk`.
 It uses your local debug key. Android requires the same signing key to update
@@ -437,7 +443,10 @@ It stops if debugging is enabled or the certificate differs from the one
 used for Android v1.1. Keep a private backup of the original keystore.
 To test with your own key, use [the debug build](#android-app).
 
-A successful build puts these files in `installer\output`.
+For Windows v1.6.0, the three files appear in `installer\output\v1.6\`.
+Rebuilding the same version replaces its release files. A patch such as
+v1.6.1 gets its own `v1.6.1` folder. Older folders and files from earlier
+builds in the top-level output directory stay where they are.
 
 | File | Contents |
 |---|---|

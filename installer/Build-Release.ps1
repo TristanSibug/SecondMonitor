@@ -1,5 +1,6 @@
 # Invoked by build-installer.bat with the local JDK, Android SDK and Inno Setup.
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\ReleaseFiles.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $android = Join-Path $root 'android'
 $project = Join-Path $root 'pc\SecondMonitorServer.csproj'
@@ -53,6 +54,7 @@ if (!$version -or $code -le 2) { throw 'Check the Android version name and versi
 if (!$env:ANDROID_HOME) { throw 'Set ANDROID_HOME to your Android SDK directory.' }
 if (!(Get-Command dotnet -ErrorAction SilentlyContinue)) { throw 'Install the .NET 10 SDK.' }
 
+$releaseDir = Get-ReleaseDirectory $windows
 $apkName = "SecondMonitor-$version.apk"
 $setupName = "SecondMonitorSetup-$windows.exe"
 $portableName = "SecondMonitor-$windows.exe"
@@ -91,8 +93,8 @@ try {
 
     # Never use an existing app folder or APK as an input to the release build.
     Copy-Item -LiteralPath $apk -Destination "$PSScriptRoot\SecondMonitor.apk" -Force
-    Copy-Item -LiteralPath $apk, "$stage\portable\$portableName", "$stage\$setupName" -Destination $output -Force
-    Write-Host "`nBuild successful. Release files in $output"
+    Publish-ReleaseFiles $releaseDir @($apk, "$stage\portable\$portableName", "$stage\$setupName")
+    Write-Host "`nBuild successful. Release files in $releaseDir"
     Write-Host "  $setupName"
     Write-Host "  $portableName"
     Write-Host "  $apkName"

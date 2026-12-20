@@ -23,7 +23,17 @@ function Test-Build([string]$Command, [switch]$ExpectMismatch) {
 
 Push-Location -LiteralPath $checkout
 try {
-    Test-Build build-apk.bat
+    if (@(Get-ChildItem -File -Filter '*.bat').Count -ne 1) { throw 'Expected one root build script.' }
+    . ./installer/ReleaseFiles.ps1
+    $windows = ([xml](Get-Content pc/SecondMonitorServer.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+    $dir = Get-ReleaseDirectory $windows
+    $older = 'installer/output/v0.9'
+    New-Item -ItemType Directory -Path $older -Force | Out-Null
+    Set-Content "$older/SecondMonitor-0.9.0.exe" 'previous release'
+
+    # Gradle creates the disposable signing key for this checkout.
+    & .\android\gradlew.bat -p android "-Dorg.gradle.java.home=$env:JAVA_HOME" :app:assembleDebug
+    if ($LASTEXITCODE) { throw 'Debug APK build failed.' }
     $debug = Get-Item android/app/build/outputs/apk/debug/SecondMonitor-*-debug.apk
     $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
     $cert = (& "$env:JAVA_HOME/bin/java.exe" -jar "$tools/lib/apksigner.jar" verify --print-certs $debug.FullName) -join "`n"
@@ -34,7 +44,7 @@ try {
     Set-Content installer/SecondMonitor.apk 'existing file'
     Test-Build build-installer.bat -ExpectMismatch
     if ((Get-Content installer/SecondMonitor.apk -Raw).Trim() -ne 'existing file' -or
-        (Test-Path installer/output/SecondMonitor*.exe)) {
+        (Test-Path $dir) -or (Test-Path installer/output/SecondMonitor*)) {
         throw 'The rejected build changed the installer inputs or outputs.'
     }
 
@@ -43,13 +53,16 @@ try {
     Test-Build build-installer.bat
     $release = Get-Item android/app/build/outputs/apk/release/SecondMonitor-*.apk
     $hash = (Get-FileHash $release.FullName).Hash
-    foreach ($file in @('installer/SecondMonitor.apk', "installer/output/$($release.Name)")) {
+    foreach ($file in @('installer/SecondMonitor.apk', "$dir/$($release.Name)")) {
         if ((Get-FileHash $file).Hash -ne $hash) { throw "Incorrect APK at $file" }
     }
     $manifest = & "$tools/aapt.exe" dump badging $release.FullName
     if ($LASTEXITCODE -or ($manifest -match 'application-debuggable')) { throw 'Invalid release APK.' }
-    if (!(Test-Path installer/output/SecondMonitorSetup-*.exe) -or !(Test-Path installer/output/SecondMonitor-*.exe)) {
-        throw 'Missing Windows release files.'
+    if (!(Test-Path "$dir/SecondMonitorSetup-$windows.exe") -or !(Test-Path "$dir/SecondMonitor-$windows.exe") -or
+        @(Get-ChildItem -LiteralPath $dir -Force).Count -ne 3 -or
+        @(Get-ChildItem -LiteralPath installer/output -Force).Count -ne 2 -or
+        (Get-Content "$older/SecondMonitor-0.9.0.exe") -ne 'previous release') {
+        throw 'Expected three versioned release files and an untouched previous release.'
     }
 } finally {
     Pop-Location

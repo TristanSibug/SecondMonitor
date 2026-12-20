@@ -121,7 +121,10 @@ It checks that the release builder rejects the wrong certificate and packages
 a non-debuggable APK when the certificate matches. The test APK stays on the
 runner. The downloadable CI compatibility build uses Android 1.1.
 
-Build the release locally with `build-installer.bat`. To check a candidate
+Build the release locally with `build-installer.bat`. Confirm the matching
+folder under `installer\output` contains the installer, portable EXE and
+signed APK. For Windows 1.6.0, look in `v1.6`. Run `tests/release-files.ps1`
+to check patch folders and rollback with temporary files. To check a candidate
 independently, run
 `python3 .github/scripts/check-app-release.py --tools "$ANDROID_HOME/build-tools/36.0.0" candidate.apk`.
 The check requires the published certificate and rejects a debuggable APK.

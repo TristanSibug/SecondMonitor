@@ -59,12 +59,12 @@ does not use `nobuffer`, which drops the initial probe frame in the integration 
 On Linux, cross-compile the Windows artifacts with:
 
 ```sh
-dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -o app
-dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o app-single
+dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -p:LocalBuild=true -o app
+dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:EnableWindowsTargeting=true -p:LocalBuild=true -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o app-single
 ```
 
 Both Windows builds require access to NuGet.org for uncached dependencies.
-To check package restore, run the scripts with `NUGET_PACKAGES` pointing to an
+To check package restore, run the commands with `NUGET_PACKAGES` pointing to an
 empty temporary folder. Confirm the single-file build produces
 `app-single\SecondMonitor-local.exe` and the folder build includes
 `NAudio.Wasapi.dll` and `NAudio.Core.dll`. Standard full FFmpeg builds include

@@ -131,10 +131,11 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
 }
 
 if ($ReleaseBuild) {
+    . ./installer/ReleaseFiles.ps1
     $version = ([xml](Get-Content -Raw 'pc/SecondMonitorServer.csproj')).Project.PropertyGroup.Version |
         Where-Object { $_ } | Select-Object -First 1
     Test-DashboardStartup '.\app\SecondMonitor.exe' $false
-    Test-DashboardStartup ".\installer\output\SecondMonitor-$version.exe" $false
+    Test-DashboardStartup "$(Get-ReleaseDirectory $version)\SecondMonitor-$version.exe" $false
 } else {
     Test-DashboardStartup '.\app\SecondMonitor.exe' $true
     Test-DashboardStartup '.\app-single\SecondMonitor-local.exe' $true

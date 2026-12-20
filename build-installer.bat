@@ -1,6 +1,7 @@
 @echo off
 setlocal
 rem One local release build. Keep the original tablet signing key on this PC.
+echo Exit Second Monitor from the system tray before rebuilding this version.
 call "%~dp0android\build-env.bat"
 if errorlevel 1 goto failed
 

@@ -2,9 +2,9 @@ name: App checks
 on:
   workflow_dispatch:
   push:
-    paths: ['pc/**', 'tests/**', 'android/**', 'build-apk.bat', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
+    paths: ['pc/**', 'tests/**', 'android/**', 'build-installer.bat', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
   pull_request:
-    paths: ['pc/**', 'tests/**', 'android/**', 'build-apk.bat', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
+    paths: ['pc/**', 'tests/**', 'android/**', 'build-installer.bat', 'installer/**', '.github/scripts/check-app-release.py', '.github/workflows/app-checks.yml']
 
 permissions:
   contents: read
@@ -23,12 +23,11 @@ jobs:
           set "JAVA_HOME=%RUNNER_TEMP%\Editor runtime"
           mkdir "%JAVA_HOME%\bin"
           copy "%JAVA_HOME_21_X64%\bin\java.exe" "%JAVA_HOME%\bin\java.exe"
-          call build-apk.bat --no-pause > "%RUNNER_TEMP%\apk-build.log" 2>&1
-          set "result=%errorlevel%"
-          type "%RUNNER_TEMP%\apk-build.log"
-          if not "%result%"=="0" exit /b 1
-          rem A fresh runner has its own key, never the developer's private signing key.
-          findstr /C:"DOES NOT MATCH" "%RUNNER_TEMP%\apk-build.log" || exit /b 1
+          call android\build-env.bat
+          if errorlevel 1 exit /b 1
+          if not exist "%JAVA_HOME%\bin\jlink.exe" exit /b 1
+          call android\gradlew.bat -p android "-Dorg.gradle.java.home=%JAVA_HOME%" :app:assembleDebug
+          if errorlevel 1 exit /b 1
           if not exist "android\app\build\outputs\apk\debug\SecondMonitor-*-debug.apk" exit /b 1
 
   app:

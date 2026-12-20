@@ -1,7 +1,7 @@
 ; ============================================================================
 ; SecondMonitor.iss  --  the script for the Inno Setup installer
 ;
-; Result: installer\output\SecondMonitorSetup-<version>.exe
+; build-installer.bat stages Setup and publishes it under installer\output\v<version>
 ;
 ; What the installer does:
 ;   - installs SecondMonitor.exe (and its small helper files) into Program Files

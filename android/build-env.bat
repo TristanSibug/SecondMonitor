@@ -1,5 +1,5 @@
 @echo off
-rem Called inside each builder's setlocal. No permanent changes to Windows.
+rem Called inside build-installer.bat or a temporary command shell. No permanent changes to Windows.
 rem A runtime bundled with an editor may run Gradle but lack the Android build tools.
 set "JDK="
 for %%J in ("%JAVA_HOME%" "%ProgramFiles%\Android\Android Studio\jbr" "%JAVA_HOME_21_X64%") do (

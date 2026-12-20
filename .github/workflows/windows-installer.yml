@@ -8,10 +8,7 @@ on:
       - .github/workflows/windows-installer.yml
       - NuGet.Config
       - android/**
-      - build-apk.bat
       - build-installer.bat
-      - build-exe.bat
-      - build-single-file.bat
       - pc/**
       - installer/**
       - tests/**
@@ -45,9 +42,9 @@ jobs:
         shell: cmd
         run: |
           set "NUGET_PACKAGES=%RUNNER_TEMP%\local-build-packages"
-          call build-single-file.bat --no-pause
+          dotnet publish pc -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:LocalBuild=true -p:EnableSingleFileAnalyzer=false -p:DebugType=none -o app-single
           if errorlevel 1 exit /b 1
-          call build-exe.bat --no-pause
+          dotnet publish pc -c Release -p:LocalBuild=true -o app
           if errorlevel 1 exit /b 1
           if not exist "app\NAudio.Wasapi.dll" exit /b 1
           if not exist "app\NAudio.Core.dll" exit /b 1
@@ -59,7 +56,12 @@ jobs:
         run: dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -o app
 
       - name: Publish the versioned portable EXE
-        run: dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o installer/output
+        run: |
+          . ./installer/ReleaseFiles.ps1
+          $version = ([xml](Get-Content pc/SecondMonitorServer.csproj -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          $dir = Get-ReleaseDirectory $version
+          "RELEASE_DIR=$dir" >> $env:GITHUB_ENV
+          dotnet publish pc/SecondMonitorServer.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o $dir
 
       - name: Launch the release builds and exercise the dashboard
         run: ./tests/windows-startup.ps1 -ReleaseBuild
@@ -73,7 +75,7 @@ jobs:
           if ((Get-FileHash -Path $apk -Algorithm SHA256).Hash -ne 'bf286feade89a42f93c2d945ef6ba0c30159a546e5cc8120e0d09b859b38372d') {
             throw 'The released tablet APK failed SHA-256 verification.'
           }
-          Copy-Item $apk 'installer/output/SecondMonitor-1.1.apk'
+          Copy-Item $apk "$env:RELEASE_DIR/SecondMonitor-1.1.apk"
 
       - name: Install Inno Setup 7
         shell: pwsh
@@ -93,13 +95,17 @@ jobs:
           }
           "ISCC=$compiler" >> $env:GITHUB_ENV
 
+      - name: Check versioned folders and failed rebuild recovery
+        shell: powershell
+        run: ./tests/release-files.ps1
+
       - name: Test the local release builder with a temporary Android key
         run: ./tests/windows-release.ps1
 
       - name: Build the compatibility installer with the last published APK (1.1)
         shell: pwsh
         run: |
-          & $env:ISCC installer/SecondMonitor.iss
+          & $env:ISCC "/O$env:RELEASE_DIR" installer/SecondMonitor.iss
           exit $LASTEXITCODE
 
       - name: Upload compatibility build only (tablet 1.1)
@@ -107,7 +113,7 @@ jobs:
         with:
           name: SecondMonitor-Windows-x64-unsigned-legacy-tablet-1.1
           path: |
-            installer/output/SecondMonitorSetup-*.exe
-            installer/output/SecondMonitor-*.exe
-            installer/output/SecondMonitor-*.apk
+            installer/output/v*/SecondMonitorSetup-*.exe
+            installer/output/v*/SecondMonitor-*.exe
+            installer/output/v*/SecondMonitor-*.apk
           if-no-files-found: error
