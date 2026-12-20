@@ -30,9 +30,9 @@ Windows apps. Video, touch and optional audio travel over the same USB cable.
 There’s no account, subscription or time limit.
 
 [Download the Windows installer](../../releases) to install both apps.
-Second Monitor for Windows **v1.6.0** includes the **v1.2** Android app.
-Update both to hear [PC audio on your tablet](#tablet-audio), use pen
-pressure on supported devices and [compare PC and tablet frame rates](#performance-and-diagnostics).
+[Windows v1.6.1](docs/releases/v1.6.1.md) improves streaming after sleep
+and makes it easier to pick the right tablet. If you already have **Android
+v1.2**, you only need to update the Windows app.
 
 ## Screenshots
 
@@ -71,13 +71,17 @@ Right-click the Second Monitor icon by the Windows clock. If you see **New
 update available**, select it to open the release page.
 
 Choose **Exit** from the tray menu before running Setup. Closing the window
-can leave the old version running. Leave the Android app installed, unlock
-your tablet and connect it over USB. On the last page of Setup, select
-**Install or update the tablet app over USB**.
+can leave the old version running. The Windows version appears in the title
+bar. To check the Android version, stop streaming and open **Tablet and
+tools > Identify tablet** on the PC.
 
-The Windows version appears in the title bar. To check the Android version,
-stop streaming and open **Tablet and tools > Identify tablet** on the PC.
-The v1.1 tablet app still works for video and touch.
+- **Android v1.2** is already up to date. Skip the tablet installation
+  step when updating Windows to v1.6.1.
+- **Android v1.1** still supports video and touch. Update to v1.2 for
+  [tablet audio](#tablet-audio), pen pressure on supported devices and
+  [tablet FPS](#performance-and-diagnostics). Leave the app installed,
+  unlock the tablet and connect it over USB. On the last page of Setup,
+  select **Install or update the tablet app over USB**.
 
 ### What you need
 
@@ -258,8 +262,8 @@ tablet keyboard to PC** on Windows. Only do this on a tablet you trust.
 
 ### Tablet audio
 
-Audio is off by default. It requires Second Monitor v1.6.0 on Windows and
-v1.2 on the tablet.
+Audio is off by default. It requires Windows app v1.6.0 or later and
+tablet app v1.2 or later.
 
 1. Stop streaming and open **Advanced settings > Tablet audio**.
 2. Turn on **Play PC audio on tablet**. **Tablet volume** starts at 80%
@@ -443,15 +447,14 @@ It stops if debugging is enabled or the certificate differs from the one
 used for Android v1.1. Keep a private backup of the original keystore.
 To test with your own key, use [the debug build](#android-app).
 
-For Windows v1.6.0, the three files appear in `installer\output\v1.6\`.
-Rebuilding the same version replaces its release files. A patch such as
-v1.6.1 gets its own `v1.6.1` folder. Older folders and files from earlier
-builds in the top-level output directory stay where they are.
+For Windows v1.6.1, the three files appear in `installer\output\v1.6.1\`.
+Rebuilding the same version replaces its release files. The previous
+`v1.6` folder and any older files in `installer\output` stay where they are.
 
 | File | Contents |
 |---|---|
-| `SecondMonitorSetup-1.6.0.exe` | Windows installer with the tablet app and USB installer |
-| `SecondMonitor-1.6.0.exe` | Portable Windows app |
+| `SecondMonitorSetup-1.6.1.exe` | Windows installer with the tablet app and USB installer |
+| `SecondMonitor-1.6.1.exe` | Portable Windows app |
 | `SecondMonitor-1.2.apk` | Signed Android release with debugging disabled |
 
 Use the local build for releases. The GitHub Actions compatibility build
@@ -500,6 +503,7 @@ sharing any third-party binaries.
 |---|---|
 | Windows still shows the old controls | Choose **Exit** in the tray, then open the new EXE directly. If startup fails, check `%LOCALAPPDATA%\SecondMonitor\startup-error.txt`. |
 | A window is stuck on the tablet after streaming stops | Click **Disconnect monitor** to move it back to an active display. |
+| The tablet stays on “Reconnecting” after sleep | Unlock both devices and allow up to 30 seconds for Windows to restore the display. If video doesn’t return, stop streaming, click **Refresh**, select the same display and choose **Connect monitor** or **Start streaming**. |
 | The display comes back in the wrong place | Arrange it in Windows Display settings while Second Monitor is open, then disconnect and reconnect it. |
 | The monitor won’t connect | Check the DisplayConfig error in the Activity log. Confirm Windows sees the monitor, click **Refresh** and select it again. |
 | A resolution is missing | Add it to the driver’s settings file (`vdd_settings.xml` for Virtual Display Driver), then disable and re-enable the adapter in Device Manager. |

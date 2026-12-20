@@ -21,7 +21,7 @@
 #endif
 
 #define MyAppName "Second Monitor"
-#define MyAppVersion "1.6.0"
+#define MyAppVersion "1.6.1"
 #define MyAppExe "SecondMonitor.exe"
 
 #ifndef AppSource
