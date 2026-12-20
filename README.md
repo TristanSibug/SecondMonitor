@@ -299,6 +299,12 @@ video even when the display is already connected.
 | Close tablet app when stopped | The tablet app closes when you stop streaming, disconnect the monitor or exit Second Monitor. |
 | Pause at Windows display timeout | Streaming pauses while the Windows display sleeps. The tablet can follow its own screen timeout. |
 
+On Android, press **Back** to find **Keep waiting after disconnect**.
+With it off, the app retries for about 10 seconds after losing a stream or
+70 seconds while waiting for the first connection. With it on, the app
+keeps retrying while open and can keep the screen awake. Either way, the
+small **Reconnecting** notice appears after three seconds of connection loss.
+
 ### Performance and diagnostics
 
 Open **Tablet and tools > Tests and diagnostics** and choose a test based on
@@ -529,8 +535,8 @@ I could swipe to scroll with Windows touch enabled. I haven’t tested Intel
 or NVIDIA encoding. Reports from other hardware are welcome.
 
 See the [validation guide](docs/validation.md) for automated checks and the
-Windows and tablet checklist. The [shortlist](docs/next-week.md) and
-[backlog](docs/backlog.md) track future work.
+Windows and tablet checklist. The [backlog](docs/backlog.md) lists pending
+checks and deferred features.
 
 ## Credits
 
