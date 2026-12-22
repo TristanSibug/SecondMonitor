@@ -19,6 +19,7 @@
   <a href="#use">Use</a> &middot;
   <a href="#options">Options</a> &middot;
   <a href="#tablet-audio">Audio</a> &middot;
+  <a href="#performance-and-diagnostics">Performance</a> &middot;
   <a href="#how-it-works">How it works</a> &middot;
   <a href="#build-from-source">Build</a> &middot;
   <a href="#troubleshooting">Troubleshooting</a>
@@ -36,16 +37,34 @@ have **Android v1.2**, you only need to update the Windows app.
 
 ## Screenshots
 
-These screenshots show the v1.6 interface.
+**Overview** shows where the tablet sits on your desktop. In this example,
+drag a window up past the top of the main screen to move it onto the tablet.
+Select any screenshot to see it at full size.
 
-<p align="center">
-  <img src="docs/screenshots/windows-light.png" width="390" alt="Light theme with display 1 selected and streaming to the tablet at 1280 × 800">
-  <img src="docs/screenshots/windows-dark.png" width="390" alt="Dark theme with the monitor map, quality settings and streaming controls">
-</p>
-<p align="center">
-  <img src="docs/screenshots/advanced-settings.png" width="390" alt="Advanced settings for video capture, encoding, tablet input and startup">
-  <img src="docs/screenshots/live-performance.png" width="390" alt="Tablet audio controls and the live dashboard showing 61.3 PC FPS and 60 tablet FPS">
-</p>
+[![Windows v1.7.0 Overview with the 1280 × 800 tablet above the main display and a stream summary showing GPU capture, libx264 and touch input](docs/screenshots/overview.png)](docs/screenshots/overview.png)
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/video-encoding.png"><img src="docs/screenshots/video-encoding.png" alt="GPU capture and the libx264 encoder selected at 8000 kbit/s, with the live dashboard off"></a>
+      <strong>Video &amp; Encoding</strong>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/input-audio.png"><img src="docs/screenshots/input-audio.png" alt="Windows touch gestures enabled, with controls for keyboard forwarding, tablet volume and audio delay"></a>
+      <strong>Input &amp; Audio</strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="docs/screenshots/startup-system.png"><img src="docs/screenshots/startup-system.png" alt="Options to start with Windows, run in the tray and reconnect the saved monitor on launch"></a>
+      <strong>Startup &amp; System</strong>
+    </td>
+    <td align="center">
+      <a href="docs/screenshots/tablet-tools-dark.png"><img src="docs/screenshots/tablet-tools-dark.png" alt="Dark theme with the menu open to touch tools, device profiles, tests and diagnostics, and settings"></a>
+      <strong>Tablet and tools in dark mode</strong>
+    </td>
+  </tr>
+</table>
 
 ## Install
 
@@ -73,9 +92,9 @@ Right-click the Second Monitor icon by the Windows clock. If you see **New
 update available**, select it to open the release page.
 
 Choose **Exit** from the tray menu before running Setup. Closing the window
-can leave the old version running. The Windows version appears in the title
-bar. To check the Android version, stop streaming and open **Tablet and
-tools > Identify tablet** on the PC.
+can leave the old version running. The title bar shows the Windows app
+version. When the tablet is connected, its app version appears under the
+connection status next to **APK**.
 
 - **Android v1.2** is already up to date. Skip the tablet installation
   step when updating the Windows app.
@@ -105,8 +124,8 @@ open the portable EXE.
 
 ## Use
 
-1. Choose the secondary monitor on the map or in the **Display** list.
-   Choose the main screen if you want to mirror it.
+1. On **Overview**, select the secondary monitor in **Display layout** or
+   the **Display** list. Select the main screen to mirror it instead.
 2. Click **Connect monitor** to restore a disconnected display and start
    streaming. If the display is already connected, click **Start streaming**.
 3. Unlock your tablet. If **Open tablet app automatically** is off, open
@@ -146,32 +165,38 @@ and modes with the wrong orientation. A mode change can briefly interrupt video.
 
 ### Checking your setup
 
-**Check setup** tests FFmpeg, the selected encoder, display availability,
-USB authorization and the tablet app. Second Monitor retries USB setup
-automatically. If you move or resize the display, the stream reconnects at
-the new dimensions. If the display disappears, the app waits for it to return.
+Stop streaming and click **Check setup** in the bottom bar to test FFmpeg,
+the selected encoder, display availability, USB authorization and the
+tablet app.
+
+During a session, Second Monitor retries USB setup automatically. If you move
+or resize the display, the stream reconnects at the new dimensions. If the
+display disappears, the app waits for it to return.
 
 ## Options
 
-In v1.7.0, use the sidebar or the tabs across the top in a smaller window.
-You can stop streaming from any page to change settings. On
-[v1.6.2](docs/releases/v1.6.2.md), open **Advanced settings** instead.
+Use the sidebar to switch pages. In a narrow window, the same pages appear
+as tabs across the top. If a setting is grayed out, click **Stop streaming**
+at the top right. Your windows stay on the extended desktop while you edit.
 
 | Page | What you can change |
 |---|---|
-| Overview | Select a display, resolution and quality preset. Choose 30, 60, 90 or 120 FPS or type a custom rate. |
-| Video & Encoding | Choose capture and encoding settings, adjust bitrate or enable the live dashboard. |
-| Input & Audio | Configure touch, keyboard forwarding, tablet volume and audio delay. |
-| Startup & System | Manage startup, tray behavior, tablet power and display reconnection. |
+| Overview | Select a display, resolution and [quality preset](#quality-presets). Under **Frame rate**, choose 30, 60, 90 or 120 FPS or enter a value from 10 to 120. |
+| Video & Encoding | Choose a [capture method and encoder](#recommended-settings), adjust bitrate or enable the [live dashboard](#reading-the-live-dashboard). |
+| Input & Audio | Set up [touch and keyboard input](#touch-and-keyboard) or adjust [tablet volume and audio delay](#tablet-audio). |
+| Startup & System | Manage [automatic start](#automatic-start), tray behavior, tablet power and [display reconnection](#remembering-your-monitor-layout). |
 
-The bottom bar shows the latest log message when space allows. Open
-**Activity log** for the full history or **Check setup** to run diagnostics.
+For bitrate, tablet volume and audio delay, drag the slider or type an exact
+value in the box above it. The bottom bar lets you switch **Dark theme** on
+or off and open the **Activity log**. It also shows the latest log message
+when there’s room.
 
 ### Quality presets
 
-Stop streaming and pick a **Quality** preset. Second Monitor tries GPU capture
-first, then Standard capture. It checks which encoders work and records the
-choice in the Activity log. If none work, your settings stay as they were.
+Stop streaming, then go to **Overview > Stream settings > Quality**. When
+you pick a preset, Second Monitor tries GPU capture first, then Standard
+capture. It checks which encoders work and records the choice in the
+Activity log. If none work, your settings stay as they were.
 
 | Quality | Target resolution | FPS | Bitrate |
 |---|---|---|---|
@@ -203,7 +228,7 @@ Capture and encoding are separate. GPU capture uses FFmpeg’s `ddagrab`.
 Standard capture takes screenshots on the PC. Both include the Windows cursor.
 AMD AMF, Intel QSV and NVIDIA NVENC can take encoding work off the CPU.
 
-| Advanced setting | When to use it |
+| Video & Encoding setting | When to use it |
 |---|---|
 | CPU threads (0 = auto) | Limit how many threads libx264 uses to leave CPU time for a game. |
 | GPU display (−1 = auto) | Override automatic screen selection if FFmpeg captures the wrong output on the default GPU. |
@@ -244,7 +269,8 @@ an older settings file beside the EXE when you first upgrade.
 
 ### Touch and keyboard
 
-Leave **Use Windows touch gestures** on for swiping, pinching and multitouch.
+Open **Input & Audio > Tablet input**. Leave **Use Windows touch gestures**
+on for swiping, pinching and multitouch.
 Turn it off to use one finger as a mouse. The app also switches to mouse input
 if Windows refuses touch. In mouse mode, **Long press for right click** waits
 600 ms for a stationary press, which delays ordinary clicks. **Display only
@@ -288,9 +314,10 @@ of additional USB bandwidth.
 
 ### Automatic start
 
-Use **Reconnect saved monitor on launch** to restore a disconnected secondary
-display when the app opens. Enable **Stream on launch** to start video as
-soon as the display is ready. You can use either setting on its own.
+On **Startup & System**, turn on **Reconnect saved monitor on launch** under
+**Display connection** to restore a disconnected secondary display when the
+app opens. Turn on **Stream on launch** under **Startup and tray** to start
+video as soon as the display is ready. You can use either setting on its own.
 Clicking **Connect monitor** manually always starts the stream.
 
 If you see **Stream only after reconnect**, you’re using a setting from an
@@ -331,11 +358,16 @@ what you want to measure.
 
 #### Reading the live dashboard
 
-Turn on **Video & Encoding > Streaming > Live performance dashboard** before
-you start streaming. The chart on **Overview** shows the last 30 samples.
-Blue tracks frames the PC sends. The dashed teal line tracks frames the
-tablet sends to its display. In the [dashboard screenshot](#screenshots),
-the PC sends 61.3 FPS and the tablet keeps up with the 60 FPS target.
+By default, **Overview** shows a [**Stream summary**](#screenshots) with
+the capture method, encoder, bitrate, input mode and tablet audio setting.
+
+To see live readings, stop streaming, turn on **Video & Encoding > Streaming >
+Live performance dashboard** and start streaming again. On **Overview**,
+the chart replaces the summary when the first sample arrives.
+
+The chart shows the last 30 samples. The blue line tracks frames sent by
+the PC and the dashed teal line tracks frames rendered by the tablet.
+Gaps in the teal line mean the PC hasn’t received a recent tablet report.
 
 The panel also shows bitrate, CPU and memory use. If the stream slows down
 for several samples, the dashboard suggests what to change. Hover over a
@@ -518,8 +550,9 @@ sharing any third-party binaries.
 | Problem | What to try |
 |---|---|
 | Windows still shows the old controls | Choose **Exit** in the tray, then open the new EXE directly. If startup fails, check `%LOCALAPPDATA%\SecondMonitor\startup-error.txt`. |
+| I can’t find **Advanced settings** | In v1.7.0, use [Video & Encoding, Input & Audio or Startup & System](#options). Stop streaming to edit settings. |
 | A window is stuck on the tablet after streaming stops | Click **Disconnect monitor** to move it back to an active display. |
-| The tablet says “Waiting for Windows PC” after sleep | Unlock both devices and open **Activity log**. If “Tablet detected” never appears, reconnect the USB cable and run **Check setup**. Accept the USB debugging prompt if it appears. |
+| The tablet says “Waiting for Windows PC” after sleep | Unlock both devices and open **Activity log**. If “Tablet detected” never appears, reconnect the USB cable, stop streaming and run **Check setup**. Accept the USB debugging prompt if it appears. |
 | The tablet stays on “Reconnecting” after sleep | Unlock both devices and allow up to 30 seconds for Windows to restore the display. If video doesn’t return, stop streaming, click **Refresh**, select the same display and choose **Connect monitor** or **Start streaming**. |
 | The display comes back in the wrong place | Arrange it in Windows Display settings while Second Monitor is open, then disconnect and reconnect it. |
 | The monitor won’t connect | Check the DisplayConfig error in the Activity log. Confirm Windows sees the monitor, click **Refresh** and select it again. |
