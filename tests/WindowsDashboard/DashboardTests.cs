@@ -14,11 +14,22 @@ partial class MainForm
         // callbacks need a real engine even though this test never starts a run.
         engine = new StreamEngine(_ => throw new InvalidOperationException("Unexpected stream in UI test"));
         settings = new AppSettings();
+        Text = "Second Monitor v"+AppUpdates.VersionLabel;
         BuildDashboard();
         screens = displays;
         monitorBox.Items.AddRange(new[] { "Main", "Tablet" });
         monitorBox.SelectedIndex = 1;
-        advanced.Visible = true;
+        resolutionBox.Items.Add("Leave as is");
+        resolutionBox.SelectedIndex = 0;
+        priorityCheck.Checked = touchCheck.Checked = true;
+        audioVolume.Value = 80;
+        captureBox.SelectedIndex = 0;
+        encoderBox.SelectedIndex = 0;
+        fpsBox.Value = 60;
+        bitrateBox.Value = 8000;
+        showFpsCheck.Checked = true;
+        tabletLabel.Text = "SM-T805 • Android 5.0.2 • 2560 × 1600 • APK 1.2";
+        statusLabel.Text = LiveStatus;
         dark.Checked = true;
         SetRunning(true);
     }
@@ -36,6 +47,17 @@ partial class MainForm
     {
         if (!condition) throw new InvalidOperationException(message);
         Console.WriteLine("PASS " + message);
+    }
+
+    // Only render the isolated test window with fixture data. Never capture the desktop.
+    void Preview(string name)
+    {
+        string directory = Environment.GetEnvironmentVariable("DASHBOARD_PREVIEWS");
+        if (string.IsNullOrEmpty(directory)) return;
+        System.IO.Directory.CreateDirectory(directory);
+        using var bitmap = new Bitmap(Width,Height);
+        DrawToBitmap(bitmap,new Rectangle(Point.Empty,Size));
+        bitmap.Save(System.IO.Path.Combine(directory,name+".png"),System.Drawing.Imaging.ImageFormat.Png);
     }
 
     [STAThread]
@@ -101,7 +123,7 @@ partial class MainForm
             "Diagnostics remain available while the stopped benchmark explains why it is disabled");
         var labels = Descendants(form.advanced).OfType<Label>().ToArray();
         var inputs = Descendants(form.advanced).Where(c => c is ComboBox or NumericUpDown or CheckBox).ToArray();
-        Check(labels.Length >= 9 && labels.All(l => l.Enabled && l.ForeColor == DashboardStyle.Dark.Ink),
+        Check(labels.Length >= 9 && labels.All(l => l.Enabled && l.ForeColor == (l == form.audioHint ? DashboardStyle.Dark.Muted : DashboardStyle.Dark.Ink)),
             "Dark streaming keeps every advanced label and heading legible");
         Check(inputs.Length >= 21 && inputs.All(c => !c.Enabled), "Streaming locks advanced inputs");
 
@@ -113,15 +135,46 @@ partial class MainForm
         Check(!form.stopButton.Enabled && form.stopButton.AccessibleDescription.Contains("Stopping"),"Stop explains pending shutdown");
         form.stopping = false;
         form.UpdateMonitorControls();
+        foreach (int width in new[]{ 584, 770, 952, 992, 1250 })
+        {
+            form.ClientSize = form.LogicalToDeviceUnits(new Size(width,600));
+            foreach (Page page in Enum.GetValues<Page>())
+            {
+                form.tabs[(int)page].PerformClick();
+                Check(form.page == page && form.tabs.Count(tab => tab.Selected) == 1 &&
+                    form.overview.Visible == (page == Page.Overview) && form.advanced.Visible != form.overview.Visible,
+                    $"Correct navigation for {page} at {width}");
+                Check(form.header.Visible && form.stopButton.Visible && !form.startButton.Visible &&
+                    form.footer.Visible && form.tools.Visible && form.logToggle.Visible, "Stream actions remain visible");
+                foreach (Control parent in new Control[]{ form.header,form.footer,form.navigation,form.overview,form.advanced }
+                    .Concat(Descendants(form.dashboard).OfType<DashboardCard>()))
+                {
+                    var children = parent.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+                    foreach (var child in children)
+                    {
+                        if (!parent.ClientRectangle.Contains(child.Bounds) || child.Width <= 0 || child.Height <= 0)
+                            throw new Exception($"{width} {page}: {child.Text} {child.Bounds} outside {parent.AccessibleName} {parent.ClientRectangle}");
+                        foreach (var other in children.Where(c=>c!=child))
+                            if (child.Bounds.IntersectsWith(other.Bounds))
+                                throw new Exception($"{width} {page}: {child.Text} {child.Bounds} overlaps {other.Text} {other.Bounds}");
+                    }
+                }
+            }
+        }
+        form.ClientSize = form.LogicalToDeviceUnits(new Size(592,590));
+        form.SelectPage(Page.Overview);
         var map = form.map;
-        using var bitmap = new Bitmap(map.Width, map.Height);
+
         int LeftDisplayColor()
         {
+            using var bitmap = new Bitmap(map.Width, map.Height);
             map.DrawToBitmap(bitmap, map.ClientRectangle);
             return bitmap.GetPixel(map.Width/3, map.Height/3).ToArgb();
         }
         int original = LeftDisplayColor();
+        int headerTop = form.header.Top, footerTop = form.footer.Top;
         form.SetOffset(map.Bottom);
+        Check(form.header.Top == headerTop && form.footer.Top == footerTop && form.dashboard.Top < 0,"Scroll keeps the actions fixed");
         Check(form.offset > 0 && form.rail.Visible, "Custom scrollbar moves the dashboard");
         form.SetOffset(0);
         Check(inputs.All(c => !string.IsNullOrWhiteSpace(form.optionHelp.GetToolTip(c))), "Advanced fields have guidance");
@@ -131,6 +184,9 @@ partial class MainForm
             form.threadsBox.AccessibleName == "CPU threads (0 = auto)", "Preserved setting labels");
         Check(original == DashboardStyle.Dark.Monitor.ToArgb() && LeftDisplayColor() == original,
             "Monitor diagram survives a scroll away and back");
+        form.ClientSize = form.LogicalToDeviceUnits(new Size(992,652));
+        Check(form.ScrollLimit == 0 && form.summary.Visible && form.summary.Left > form.basic.Right &&
+            form.rates.All(b=>!b.Enabled),"Overview fits both columns and locks presets while streaming");
         var panel = form.performance;
         Check(!panel.Visible,"Performance stays hidden until a stream reports");
         long now = Environment.TickCount64;
@@ -142,7 +198,15 @@ partial class MainForm
             !panel.Summary.Contains("PC misses") && panel.Details.Contains("USB write") && panel.Details.Contains("Encode + I/O"),
             "Compact readings keep technical data in diagnostics");
         int compact = panel.Height;
-        Check(compact == panel.LogicalToDeviceUnits(194),"Normal dashboard uses one row of metrics");
+        Check(!form.summary.Visible && panel.Bounds == form.summary.Bounds && panel.Left > form.basic.Right,
+            "Live readings replace the summary without shifting the display map");
+        form.Preview("Overview-dark");
+        form.ApplyTheme(0);
+        form.Preview("Overview-light");
+        form.ApplyTheme(1);
+        form.SelectPage(Page.Input);
+        form.SelectPage(Page.Overview);
+        Check(panel.Visible && !form.summary.Visible && panel.Summary.Contains("Tablet 58 FPS"),"Tab change keeps live readings");
         form.UpdateToolItems(groups.Single(g => g.Text == "Tests and diagnostics").DropDown);
         Check(diagnostics[2].Enabled,"A live sample enables stream details");
         foreach (var palette in new[] {DashboardStyle.Light,DashboardStyle.Dark})
@@ -150,12 +214,12 @@ partial class MainForm
             panel.Style = palette;
             using var image = new Bitmap(panel.Width,panel.Height);
             panel.DrawToBitmap(image,panel.ClientRectangle);
-            Check(image.GetPixel(panel.LogicalToDeviceUnits(8),panel.Height/2).ToArgb()==palette.Surface.ToArgb(),
+            Check(image.GetPixel(panel.LogicalToDeviceUnits(8),panel.LogicalToDeviceUnits(8)).ToArgb()==palette.Canvas.ToArgb(),
                 "Performance dashboard uses the selected theme");
         }
         panel.CheckFreshness(now+8000);
         Check(panel.Summary.Contains("Connection unstable") && !panel.Summary.Contains("58 FPS") &&
-            panel.Height>compact && !panel.Details.Contains("USB write"),"Stall clears obsolete rates and shows advice");
+            panel.Height==compact && !panel.Details.Contains("USB write"),"Stall clears obsolete rates and shows advice");
         panel.UpdateSample(new HealthSample(stats with { Gpu=true },null,null,null,now+9000));
         Check(!panel.Summary.Contains("Capture") && !panel.Summary.Contains("Tablet") &&
             !panel.Summary.Contains("Skipped frames") && panel.Height==compact && panel.Details.Contains("GPU capture"),
@@ -179,6 +243,26 @@ partial class MainForm
             "Recovery unlocks and audio and matching remain opt-in");
         Check(!panel.Visible && panel.Summary == "", "Stopping clears chart, readings and diagnostics");
         Check(inputs.All(c => c.Enabled), "Stopping unlocks advanced inputs");
+        Check(form.summary.Visible, "Stream summary returns on Stop");
+        form.statusLabel.Text = "Stopped";
+        form.Preview("Stopped");
+        foreach (Page page in new[]{Page.Video,Page.Input,Page.Startup})
+        {
+            form.SelectPage(page);
+            form.Preview(page.ToString());
+        }
+        form.SelectPage(Page.Overview);
+        form.rates[0].PerformClick();
+        Check(form.fpsBox.Value==30 && form.rates[0].Selected,"Preset sets the frame rate");
+        form.fpsBox.Value = 55;
+        Check(form.rates.All(b=>!b.Selected),"Custom frame rate clears preset");
+        form.ShowLog(true);
+        form.FinishSections();
+        Check(form.logSection.Visible && form.logPreview.Text.Contains("Encoder failed") &&
+            form.logSection.Bottom <= form.footer.Top && form.ScrollLimit > 0,"Log drawer and preview share the available space");
+        form.ShowLog(false);
+        form.FinishSections();
+        Check(!form.logSection.Visible && form.ScrollLimit == 0,"Closing log restores viewport");
         typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic).Invoke(map,new object[] {
                 new MouseEventArgs(MouseButtons.Left,1,map.Width/3,map.Height/3,0) });

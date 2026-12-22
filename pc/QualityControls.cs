@@ -10,7 +10,7 @@ partial class MainForm
 
     void BuildQualityControls(Panel basic)
     {
-        quality = AddList(basic, "Quality", 3);
+        quality = AddList(basic, "Quality");
         quality.Items.AddRange(new[] { "Custom", "Low latency", "Balanced", "High quality" });
         quality.SelectedIndex = 0;
     }

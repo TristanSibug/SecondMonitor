@@ -22,47 +22,10 @@ partial class MainForm
     int offset;
     void InitializeViewport()
     {
-        Controls.Add(rail);
-        rail.BringToFront();
-        void LayoutPage()
-        {
-            if (WindowState == FormWindowState.Minimized) return;
-            int min = LogicalToDeviceUnits(544);
-            int width = Math.Clamp(ClientSize.Width-LogicalToDeviceUnits(48),min,LogicalToDeviceUnits(800));
-            // Retain native two-axis scrolling when the display cannot fit the form.
-            bool narrow = ClientSize.Width < min + LogicalToDeviceUnits(18);
-            if (narrow != AutoScroll)
-            {
-                AutoScrollPosition = Point.Empty;
-                dashboard.Location = new Point(0,LogicalToDeviceUnits(18));
-                AutoScroll = narrow;
-                offset = 0;
-            }
-            dashboard.SuspendLayout();
-            foreach (Control row in dashboard.Controls) row.Width = width;
-            foreach (Control group in advanced.Controls.OfType<Panel>())
-            {
-                if (group.AccessibleRole != AccessibleRole.Grouping) continue;
-                group.Width = width;
-                foreach (var check in group.Controls.OfType<CheckBox>())
-                {
-                    int gap = LogicalToDeviceUnits(12);
-                    check.Width = (width-gap)/2;
-                    if (check.Left != 0) check.Left = check.Width+gap;
-                }
-            }
-            dashboard.ResumeLayout(true);
-            int track = LogicalToDeviceUnits(16);
-            rail.SetBounds(ClientSize.Width-track,0,track,ClientSize.Height);
-            if (narrow) { rail.Visible = false; return; }
-            dashboard.Left = (ClientSize.Width-width)/2;
-            SetOffset(offset);
-        }
+        logSection.SizeChanged += (_,_) => LayoutPage();
+        logSection.VisibleChanged += (_,_) => LayoutPage();
         SizeChanged += (_,_) => LayoutPage();
         DpiChanged += (_,_) => { FinishSections(); BeginInvoke(LayoutPage); };
-        dashboard.SizeChanged += (_,_) => SetOffset(offset);
-        LayoutPage();
-
         int Thumb() => Math.Min(rail.Height, Math.Max(LogicalToDeviceUnits(32),
             (int)((double)rail.Height*rail.Height/Math.Max(1,rail.Height+ScrollLimit))));
         int TopOfThumb() => (int)((double)offset*(rail.Height-Thumb())/Math.Max(1,ScrollLimit));
@@ -93,10 +56,10 @@ partial class MainForm
         {
             c.Enter += (_,_) => {
                 if (AutoScroll || !c.CanSelect || !c.TabStop) return;
-                var bounds = RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
+                var bounds = viewport.RectangleToClient(c.RectangleToScreen(c.ClientRectangle));
                 int pad = LogicalToDeviceUnits(10);
                 if (bounds.Top < pad) ScrollBy(bounds.Top-pad,true);
-                else if (bounds.Bottom > ClientSize.Height-pad) ScrollBy(bounds.Bottom-ClientSize.Height+pad,true);
+                else if (bounds.Bottom > viewport.Height-pad) ScrollBy(bounds.Bottom-viewport.Height+pad,true);
             };
             foreach (Control child in c.Controls) WatchTab(child);
         }
@@ -131,7 +94,6 @@ partial class MainForm
                 panel.Visible = state.open;
                 panel.Height = state.full;
                 sections.Remove(panel);
-                if (state.open && panel == logSection && Visible) Reveal(panel);
             }
         }
     }

@@ -19,16 +19,18 @@ sealed class DashboardStyle(double darkness)
         }
         return Color.FromArgb(Channel(16), Channel(8), Channel(0));
     }
-    public readonly Color Canvas = Blend(darkness, 0xFFFFFF, 0x171B22);
+    public readonly Color Page = Blend(darkness, 0xF2F5FA, 0x0F1117);
+    public readonly Color Canvas = Blend(darkness, 0xFFFFFF, 0x171B24);
+    public readonly Color Selection = Blend(darkness, 0xE5EEFF, 0x213554);
     public readonly Color Ink = Blend(darkness, 0x182336, 0xF1F5FB);
     public readonly Color Muted = Blend(darkness, 0x52627A, 0xB0BDCE);
-    public readonly Color Surface = Blend(darkness, 0xF2F5F9, 0x242B36);
-    public readonly Color Secondary = Blend(darkness, 0xE9EFF6, 0x303948);
+    public readonly Color Surface = Blend(darkness, 0xF2F5F9, 0x222736);
+    public readonly Color Secondary = Blend(darkness, 0xE9EFF6, 0x282F40);
     public readonly Color Hover = Blend(darkness, 0xDCE6F3, 0x3D4B60);
     public readonly Color Disabled = Blend(darkness, 0x65748B, 0x98A6BB);
-    public readonly Color Line = Blend(darkness, 0xE2E8F0, 0x374151);
+    public readonly Color Line = Blend(darkness, 0xE2E8F0, 0x323B4D);
     public readonly Color Accent = Blend(darkness, 0x245BD0, 0x8AB6FF);
-    public readonly Color Primary = Blend(darkness, 0x245BD0, 0x3369D5);
+    public readonly Color Primary = Blend(darkness, 0x245BD0, 0x3068DE);
     public readonly Color Live = Blend(darkness, 0x06966D, 0x51DAAD);
     public readonly Color Monitor = Blend(darkness, 0x60738E, 0x485973);
 
@@ -66,18 +68,51 @@ sealed class DashboardPanel : Panel
     public DashboardPanel() => DoubleBuffered = true;
 }
 
-sealed class DashboardLayout : FlowLayoutPanel
+sealed class DashboardCard : Panel
 {
-    public DashboardLayout() => DoubleBuffered = true;
+    public DashboardStyle Style = DashboardStyle.Light;
+
+    public DashboardCard(string title)
+    {
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        AccessibleName = title;
+        AccessibleRole = AccessibleRole.Grouping;
+        var heading = new Label {
+            Text = title, AutoSize = true, Font = new Font("Segoe UI Semibold",11),
+            Location = new Point(14,13)
+        };
+        Controls.Add(heading);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Style.Page);
+        DashboardStyle.Round(e.Graphics,ClientRectangle,LogicalToDeviceUnits(12),Style.Canvas);
+    }
 }
 
-enum ButtonKind { Secondary, Start, Stop, Disclosure, Menu }
+enum ButtonKind { Secondary, Start, Stop, Disclosure, Menu, Navigation, Preset }
 
 sealed class DashboardButton : Button
 {
     public DashboardStyle Style = DashboardStyle.Light;
     public readonly ButtonKind Kind;
-    public bool Expanded;
+    public bool Expanded, CenterText;
+    public string Glyph;
+    bool selected;
+    [System.ComponentModel.DefaultValue(false)]
+    internal bool Selected
+    {
+        get => selected;
+        set
+        {
+            if (selected == value) return;
+            selected = value;
+            AccessibleDescription = value ? "Selected" : "";
+            Invalidate();
+        }
+    }
     bool hover, pressed;
 
     public DashboardButton(ButtonKind kind = ButtonKind.Secondary)
@@ -102,11 +137,13 @@ sealed class DashboardButton : Button
         g.Clear(Style.Canvas);
         bool primary = Kind is ButtonKind.Start or ButtonKind.Stop;
         bool disclosure = Kind == ButtonKind.Disclosure;
-        Color bg = primary ? Style.Primary : disclosure ? Style.Canvas : Style.Secondary;
-        Color ink = primary ? Color.White : Style.Ink;
-        if (!Enabled) { bg = Style.Surface; ink = Style.Disabled; }
+        bool nav = Kind == ButtonKind.Navigation;
+        Color bg = primary ? Style.Primary : Selected ? Style.Selection :
+            disclosure || nav ? Style.Canvas : Style.Secondary;
+        Color ink = primary ? Color.White : Selected ? Style.Accent : nav ? Style.Muted : Style.Ink;
+        if (!Enabled && !Selected) { bg = Style.Surface; ink = Style.Disabled; }
         else if (pressed && hover) bg = primary ? ControlPaint.Dark(bg, .15f) : Style.Line;
-        else if (hover) bg = primary ? Color.FromArgb(29, 78, 183) : disclosure ? Style.Surface : Style.Hover;
+        else if (Enabled && hover) bg = primary ? Color.FromArgb(29, 78, 183) : disclosure ? Style.Surface : Style.Hover;
         int unit = Math.Max(3, DeviceDpi / 24);
         var box = ClientRectangle;
         box.Inflate(-1, -1);
@@ -118,7 +155,20 @@ sealed class DashboardButton : Button
         }
 
         var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-        if (disclosure)
+        if (nav)
+        {
+            flags |= TextFormatFlags.NoPrefix;
+            if (CenterText) flags |= TextFormatFlags.HorizontalCenter;
+            else
+            {
+                using var icon = new Font("Segoe MDL2 Assets",11);
+                TextRenderer.DrawText(g,Glyph,icon,new Rectangle(2*unit,0,6*unit,Height),ink,
+                    TextFormatFlags.NoPadding | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                box.X += 9*unit;
+                box.Width -= 10*unit;
+            }
+        }
+        else if (disclosure)
         {
             DashboardStyle.Chevron(g, ink, 3*unit, Height/2, unit, !Expanded);
             box.X += 6*unit;
@@ -240,11 +290,13 @@ sealed class DashboardMenu(DashboardStyle style) : ToolStripProfessionalRenderer
 sealed class DashboardCheck : CheckBox
 {
     public DashboardStyle Style = DashboardStyle.Light;
-    public bool Switch;
+    public bool ThemeSwitch;
+    public string Detail = "";
 
     public DashboardCheck()
     {
-        SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint, true);
+        UseMnemonic = false;
+        SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         DoubleBuffered = true;
     }
 
@@ -252,42 +304,97 @@ sealed class DashboardCheck : CheckBox
     {
         var g = e.Graphics;
         g.Clear(Style.Canvas);
-        int size = LogicalToDeviceUnits(Switch ? 18 : 16);
-        int gap = LogicalToDeviceUnits(8);
-        var box = new Rectangle(1, (Height-size)/2, Switch ? size*2 : size, size);
-        var text = new Rectangle(box.Right+gap, 0, Width-box.Right-gap, Height);
-        if (Switch)
+        int size = LogicalToDeviceUnits(18);
+        float left = Width - size*1.5f - 2, cy = Height/2f;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Color color = Checked ? Style.Primary : DashboardStyle.Blend(Style.Darkness,0x758398,0x56637A);
+        if (!Enabled) color = Checked ? DashboardStyle.Blend(Style.Darkness,0x7A97D2,0x416599) : Style.Line;
+        using var track = new Pen(color,size) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(track,left,cy,left+size,cy);
+        float radius = size*.36f;
+        float progress = ThemeSwitch ? (float)Style.Darkness : Checked ? 1 : 0;
+        float cx = left+progress*size;
+        g.FillEllipse(Brushes.White,cx-radius,cy-radius,2*radius,2*radius);
+
+        var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+        int width = Width-size*2-LogicalToDeviceUnits(12);
+        int h = LogicalToDeviceUnits(23);
+        var area = new Rectangle(0,0,width,Height);
+        if (Detail.Length > 0)
         {
-            box.X = Width-box.Width-2;
-            text.X = 0;
-            float diameter = box.Height;
-            float cy = Height/2f;
-            float left = box.X + diameter/2;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var track = new Pen(DashboardStyle.Blend(Style.Darkness,0x65748B,0x3369D5), diameter) {
-                StartCap = LineCap.Round, EndCap = LineCap.Round
-            };
-            g.DrawLine(track,left,cy,left+diameter,cy);
-            float radius = diameter/3;
-            float cx = left + (float)Style.Darkness*diameter;
-            g.FillEllipse(Brushes.White,cx-radius,cy-radius,2*radius,2*radius);
+            area.Y = LogicalToDeviceUnits(10);
+            area.Height = h;
+            using var small = new Font("Segoe UI",9);
+            var detail = new Rectangle(0,area.Bottom+LogicalToDeviceUnits(2),width,Height-area.Bottom-LogicalToDeviceUnits(4));
+            TextRenderer.DrawText(g,Detail,small,detail,Style.Muted,flags | TextFormatFlags.WordBreak);
         }
-        else
-        {
-            var ink = Enabled ? Style.Primary : Style.Muted;
-            DashboardStyle.Round(g, box, size/4, Checked ? ink : Style.Canvas, Checked ? null : Style.Muted);
-            if (Checked)
-            {
-                using var pen = new Pen(Color.White, size/8f) { LineJoin = LineJoin.Round };
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.DrawLines(pen, new PointF[] {
-                    new(box.X+size*.20f,box.Y+size*.49f), new(box.X+size*.42f,box.Y+size*.70f),
-                    new(box.X+size*.78f,box.Y+size*.28f) });
-            }
-        }
-        TextRenderer.DrawText(g, Text, Font, text, Enabled ? Style.Ink : Style.Muted,
-            TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
-            (Switch ? TextFormatFlags.Right : TextFormatFlags.Left));
-        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, text, Style.Ink, Style.Canvas);
+        if (ThemeSwitch) flags |= TextFormatFlags.Right;
+        TextRenderer.DrawText(g,Text,Font,area,Enabled ? Style.Ink : Style.Muted,
+            flags | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,area,Style.Ink,Style.Canvas);
+    }
+}
+
+// The existing number field remains the source of truth, including its bounds,
+// keyboard editing, disabled state and changes from a preset or a profile.
+sealed class DashboardSlider : Control
+{
+    readonly NumericUpDown field;
+    public DashboardStyle Style = DashboardStyle.Light;
+    int Inset => LogicalToDeviceUnits(9);
+
+    public DashboardSlider(NumericUpDown source)
+    {
+        field = source;
+        AccessibleName = source.AccessibleName;
+        AccessibleRole = AccessibleRole.Slider;
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        TabStop = false;
+        SetStyle(ControlStyles.Selectable,false);
+        Cursor = Cursors.Hand;
+        Enabled = field.Enabled;
+        field.EnabledChanged += (_,_) => Enabled = field.Enabled;
+        field.ValueChanged += (_,_) => Invalidate();
+    }
+
+    void Seek(int x)
+    {
+        decimal ratio = Math.Clamp((x-Inset)/(decimal)Math.Max(1,Width-2*Inset),0,1);
+        decimal steps = Math.Round(ratio*(field.Maximum-field.Minimum)/field.Increment);
+        field.Value = Math.Clamp(field.Minimum+steps*field.Increment,field.Minimum,field.Maximum);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        field.Focus();
+        Capture = true;
+        Seek(e.X);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (Capture && e.Button == MouseButtons.Left) Seek(e.X);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        int start = Inset, y = Height/2;
+        if (Width <= 2*start) return;
+        int x = start+(int)Math.Round((Width-2*start)*(field.Value-field.Minimum)/(field.Maximum-field.Minimum));
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var track = new Pen(Style.Line,LogicalToDeviceUnits(4)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(track,start,y,Width-start,y);
+        track.Color = Enabled ? Style.Primary : Style.Disabled;
+        g.DrawLine(track,start,y,x,y);
+        int r = LogicalToDeviceUnits(7);
+        using var fill = new SolidBrush(Style.Canvas);
+        g.FillEllipse(fill,x-r,y-r,2*r,2*r);
+        track.Width = LogicalToDeviceUnits(3);
+        g.DrawEllipse(track,x-r,y-r,2*r,2*r);
     }
 }

@@ -37,7 +37,7 @@ signing identity. Never silently remove an installed APK to force an upgrade.
 - **Start when saved tablet connects** requires a matching device profile and
   secondary display. Stop and reconnect the cable to test it. Ensure the tablet
   is detected as disconnected before reconnecting.
-- Under **Advanced settings → Streaming**, enable **Live performance dashboard**
+- Under **Video & Encoding → Streaming**, enable **Live performance dashboard**
   before starting. Check that the chart clears on Stop and that tablet FPS and
   skipped frames disappear when tablet reports expire. Open **Tablet and tools >
   Tests and diagnostics > Stream details**. GPU capture should explain why it
@@ -128,7 +128,7 @@ runner. The downloadable CI compatibility build uses Android 1.1.
 
 Build the release locally with `build-installer.bat`. Confirm the matching
 folder under `installer\output` contains the installer, portable EXE and
-signed APK. For Windows 1.6.2, look in `v1.6.2`. Run `tests/release-files.ps1`
+signed APK. For Windows 1.7.0, look in `v1.7`. Run `tests/release-files.ps1`
 to check patch folders and rollback with temporary files. To check a candidate
 independently, run
 `python3 .github/scripts/check-app-release.py --tools "$ANDROID_HOME/build-tools/36.0.0" candidate.apk`.

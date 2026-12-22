@@ -8,134 +8,191 @@ using System.Windows.Forms;
 partial class MainForm
 {
     readonly Panel advanced = new DashboardPanel();
-    readonly FlowLayoutPanel dashboard = new DashboardLayout();
     readonly MonitorMap map = new MonitorMap();
     readonly Label tabletLabel = new Label { AutoEllipsis = true };
-    readonly ListBox setupList = new ListBox { Size = new Size(544,110), HorizontalScrollbar = true, Visible = false, BorderStyle = BorderStyle.None };
+    readonly System.Collections.Generic.List<string> setupResults = new();
     readonly DashboardButton logToggle = new(ButtonKind.Disclosure) { Text = "Activity log" };
     readonly DashboardButton tools = new(ButtonKind.Menu) { Text = "Tablet and tools" };
     const string LiveStatus = "Streaming to tablet";
     DashboardStyle style = DashboardStyle.Light;
     CheckBox knownTablet, keyboard, displayOnly, fallback, adaptive, dark, rightClick;
 
+    DashboardSlider bitrateSlider, volumeSlider, delaySlider;
+    readonly Panel header = new DashboardPanel(), footer = new DashboardPanel();
+    readonly Panel navigation = new DashboardPanel(), viewport = new DashboardPanel();
+    readonly Panel dashboard = new DashboardPanel(), overview = new DashboardPanel();
+    readonly DashboardCard layoutCard = new("Display layout"), basic = new("Stream settings");
+    readonly DashboardCard video = new("Video and capture"), streaming = new("Streaming");
+    readonly DashboardCard input = new("Tablet input"), audio = new("Tablet audio");
+    readonly DashboardCard startup = new("Startup and tray"), tabletPower = new("Tablet app and power");
+    readonly DashboardCard connection = new("Display connection"), summary = new("Stream summary");
+    readonly Label logPreview = Caption(), lockedNotice = Caption(), displayHint = Caption();
+    readonly DashboardButton[] rates = new DashboardButton[4];
+    readonly DashboardButton[] tabs = new DashboardButton[4];
+    readonly Label[] summaryValues = new Label[5];
+    enum Page { Overview, Video, Input, Startup }
+    Page page;
+
+    static Label Caption() => new Label {
+        Font = new Font("Segoe UI",9), AutoEllipsis = true, UseMnemonic = false,
+        TextAlign = ContentAlignment.MiddleLeft
+    };
+
+    static DashboardCheck Option(Panel parent, string name, string detail = "")
+    {
+        var option = new DashboardCheck { Text = name, Detail = detail, Cursor = Cursors.Hand };
+        parent.Controls.Add(option);
+        return option;
+    }
+
     void BuildDashboard()
     {
         SuspendLayout();
-        Font = new Font("Segoe UI", 10);
+        Font = new Font("Segoe UI",10);
         DoubleBuffered = true;
-        AutoScroll = false;
-        ClientSize = new Size(592,590);
+        ClientSize = new Size(992,652);
         FormBorderStyle = FormBorderStyle.Sizable;
         MaximizeBox = true;
-        dashboard.FlowDirection = FlowDirection.TopDown;
-        dashboard.WrapContents = false;
-        dashboard.AutoSize = true;
-        dashboard.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        dashboard.Location = new Point(24,18);
-        dashboard.Padding = new Padding(0,0,0,12);
-        Panel Row(int height, int after = 0)
-        {
-            Panel panel = new DashboardPanel { Width = 544, Height = height, Margin = new Padding(0,0,0,after) };
-            dashboard.Controls.Add(panel);
-            return panel;
-        }
-        var header = Row(62);
-        map.Size = new Size(544,150);
-        map.Margin = new Padding(0,0,0,16);
-        dashboard.Controls.Add(map);
-        var basic = Row(168,6);
-        var actionsRow = new DashboardPanel { Width = 544, Height = 40, Margin = new Padding(0,12,0,0) };
-        BuildControls(basic,actionsRow);
-        BuildQualityControls(basic);
-        statusLabel.SetBounds(20,0,356,28);
-        statusLabel.Font = new Font("Segoe UI Semibold", 12);
-        tabletLabel.SetBounds(0,30,380,24);
-        tabletLabel.Font = new Font("Segoe UI", 9.5f);
-        tabletLabel.Visible = false;
-        tabletLabel.TextChanged += (_,_) => {
-            tabletLabel.Visible = tabletLabel.Text.Length > 0;
-            statusLabel.Top = tabletLabel.Text.Length == 0 ? header.LogicalToDeviceUnits(10) : 0;
-            header.Invalidate();
-        };
+
+        BuildControls();
+        video.Controls.Add(bitrateSlider = new DashboardSlider(bitrateBox));
+        audio.Controls.Add(volumeSlider = new DashboardSlider(audioVolume));
+        audio.Controls.Add(delaySlider = new DashboardSlider(audioDelay));
+        header.Controls.AddRange(new Control[]{statusLabel,tabletLabel,tools});
+        statusLabel.Font = new Font("Segoe UI Semibold",12);
+        statusLabel.UseMnemonic = tabletLabel.UseMnemonic = false;
+        tabletLabel.Font = new Font("Segoe UI",9.5f);
+        tabletLabel.TextAlign = ContentAlignment.MiddleLeft;
+        tabletLabel.TextChanged += (_,_) => LayoutHeader();
         statusLabel.TextChanged += (_,_) => header.Invalidate();
-        header.Paint += (_, e) => {
-            int d = header.LogicalToDeviceUnits(10);
+        header.Paint += (_,e) => {
+            int d = D(10);
             using var brush = new SolidBrush(statusLabel.Text == LiveStatus ? style.Live : style.Muted);
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            e.Graphics.FillEllipse(brush, 2, statusLabel.Top + (statusLabel.Height-d)/2, d,d);
+            e.Graphics.FillEllipse(brush,D(20),statusLabel.Top+(statusLabel.Height-d)/2,d,d);
         };
-        statusLabel.Top = 10;
-        header.Controls.Add(statusLabel);
-        header.Controls.Add(tabletLabel);
-        tools.SetBounds(388,6,156,36);
-        header.Controls.Add(tools);
         tools.Click += ShowTools;
         tools.ContextMenuStrip = new ContextMenuStrip { ShowImageMargin = false, Font = Font };
         BuildMenu();
+
+        void Tab(Page target, string title, string glyph)
+        {
+            var tab = new DashboardButton(ButtonKind.Navigation) {
+                Text = title, AccessibleName = title, Glyph = glyph, UseMnemonic = false
+            };
+            tab.Click += (_,_) => SelectPage(target);
+            tabs[(int)target] = tab;
+            navigation.Controls.Add(tab);
+        }
+        Tab(Page.Overview,"Overview","\uE80F");
+        Tab(Page.Video,"Video & Encoding","\uE714");
+        Tab(Page.Input,"Input & Audio","\uE767");
+        Tab(Page.Startup,"Startup & System","\uE713");
+
+        layoutCard.Controls.AddRange(new Control[]{map,displayHint});
         map.Selected += i => { if (monitorBox.Enabled && i < monitorBox.Items.Count) monitorBox.SelectedIndex = i; };
         monitorBox.SelectedIndexChanged += (_,_) => UpdateMap();
-        advanced.Margin = new Padding(0,10,0,0);
+        displayHint.TextAlign = lockedNotice.TextAlign = ContentAlignment.MiddleRight;
+        lockedNotice.Text = "Stop streaming to edit";
+        basic.Controls.Add(lockedNotice);
+        overview.Controls.AddRange(new Control[]{layoutCard,basic,performance,summary});
+        advanced.Controls.AddRange(new Control[]{video,streaming,input,audio,startup,tabletPower,connection});
+        dashboard.Controls.AddRange(new Control[]{overview,advanced});
+        viewport.Controls.AddRange(new Control[]{dashboard,rail});
         displayOnly.CheckedChanged += (_,_) => touchCheck.Enabled = displayOnly.Enabled && !displayOnly.Checked;
-        var expandRow = Row(36);
-        var expand = new DashboardButton(ButtonKind.Disclosure) { Text = "Advanced settings" };
-        expand.SetBounds(0,0,200,36);
-        expandRow.Controls.Add(expand);
-        expand.Click += (_,_) => {
-            expand.Expanded = !expand.Expanded;
-            AnimateSection(advanced,expand.Expanded);
-            expand.Invalidate();
-        };
-        dashboard.Controls.Add(advanced);
-        advanced.Visible = false;
-        dashboard.Controls.Add(actionsRow);
-        dashboard.Controls.Add(performance);
-        setupList.Margin = new Padding(0,10,0,0);
-        dashboard.Controls.Add(setupList);
-        setupList.MouseMove += (_, e) =>
-        {
-            int row = setupList.IndexFromPoint(e.Location);
-            string text = row < 0 ? "" : setupList.Items[row].ToString();
-            if (optionHelp.GetToolTip(setupList) != text) optionHelp.SetToolTip(setupList, text);
-        };
-        startButton.Click += (_,_) => setupList.Visible = false;
-        var footer = Row(44);
-        footer.Margin = new Padding(0,18,0,0);
-        footer.Paint += (_,e) => {
-            using var pen = new Pen(style.Line);
-            e.Graphics.DrawLine(pen,0,0,footer.Width,0);
-        };
-        logToggle.SetBounds(0,8,146,36);
+        audioHint.Text = "If sound reaches the tablet before the picture, increase the delay. The tablet’s volume buttons still control playback.";
+        audio.Controls.Add(audioHint);
+        BuildSummary();
+
         logToggle.Click += (_,_) => ShowLog(!logToggle.Expanded);
-        footer.Controls.Add(logToggle);
-        dark = AddCheck(footer, "Dark theme",384,13);
-        dark.Width = 160;
-        ((DashboardCheck)dark).Switch = true;
+        footer.Controls.AddRange(new Control[]{logToggle,logPreview});
+        dark = AddCheck(footer,"Dark theme",0,0);
+        ((DashboardCheck)dark).ThemeSwitch = true;
         dark.CheckedChanged += (_,_) => ChangeTheme();
+        Controls.AddRange(new Control[]{header,navigation,viewport,footer});
         BuildLog();
         AddHelp();
-        foreach (var c in new Control[]{tools,refreshButton,applyResButton,checkSetupButton,dark})
-            c.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        foreach (var c in new Control[]{monitorBox,resolutionBox,quality,encoderBox,captureBox,statusLabel,tabletLabel,monitorToggleButton})
-            c.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        Controls.Add(dashboard);
-        // Scale the complete control tree together, once the design-time bounds exist.
-        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleDimensions = new SizeF(96F,96F);
         AutoScaleMode = AutoScaleMode.Dpi;
         ResumeLayout(true);
-        var workArea = Screen.FromControl(this).WorkingArea;
-        Size = new Size(Math.Min(Width, workArea.Width), Math.Min(Height, workArea.Height));
+        var area = Screen.FromControl(this).WorkingArea;
+        MinimumSize = new Size(Math.Min(area.Width,D(600)),Math.Min(area.Height,D(480)));
+        Size = new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
         InitializeViewport();
         InitializeMotion();
+        SelectPage(Page.Overview);
     }
+
+    void BuildFrameRates()
+    {
+        for (int i=0; i<rates.Length; i++)
+        {
+            int fps = (i+1)*30;
+            var button = new DashboardButton(ButtonKind.Preset) {
+                Text = fps.ToString(), AccessibleName = fps+" FPS", Font = new Font("Segoe UI Semibold",9)
+            };
+            button.Click += (_,_) => fpsBox.Value = fps;
+            basic.Controls.Add(button);
+            rates[i] = button;
+        }
+        void SyncRates()
+        {
+            foreach (var button in rates)
+            {
+                button.Enabled = fpsBox.Enabled;
+                button.Selected = button.Text == fpsBox.Value.ToString();
+            }
+        }
+        fpsBox.ValueChanged += (_,_) => SyncRates();
+        fpsBox.EnabledChanged += (_,_) => SyncRates();
+        SyncRates();
+    }
+
+    void BuildSummary()
+    {
+        string[] names = { "Capture", "Encoder", "Bitrate", "Tablet input", "Tablet audio" };
+        for (int i=0;i<names.Length;i++)
+        {
+            var value = new Label { TextAlign = ContentAlignment.MiddleRight, AutoEllipsis = true };
+            summaryValues[i] = value;
+            AddLabel(summary,value,names[i]);
+            summary.Controls.Add(value);
+        }
+        void UpdateSummary(object sender, EventArgs args)
+        {
+            summaryValues[0].Text = captureBox.SelectedIndex == 1 ? "GPU" : "Standard";
+            summaryValues[1].Text = encoderBox.SelectedIndex < 0 ? "" : EncoderCodes[encoderBox.SelectedIndex];
+            summaryValues[2].Text = $"{bitrateBox.Value/1000:0.###} Mbps";
+            summaryValues[3].Text = displayOnly.Checked ? "Off" : touchCheck.Checked ? "Touch" : "Mouse";
+            summaryValues[4].Text = sendAudio.Checked ? $"{audioVolume.Value}%" : "Off";
+            summaryHint.Text = showFpsCheck.Checked
+                ? "Live readings appear here when video starts."
+                : "Turn on Live performance dashboard in Video & Encoding to see frame rates here.";
+        }
+        foreach (var c in new[]{displayOnly,touchCheck,sendAudio,showFpsCheck}) c.CheckedChanged += UpdateSummary;
+        foreach (var c in new[]{encoderBox,captureBox}) c.SelectedIndexChanged += UpdateSummary;
+        foreach (var c in new[]{bitrateBox,audioVolume}) c.ValueChanged += UpdateSummary;
+        summary.Controls.Add(summaryHint);
+        UpdateSummary(null,null);
+        performance.AvailabilityChanged += available => summary.Visible = !available;
+    }
+    readonly Label summaryHint = Caption(), audioHint = Caption();
 
     void ShowLog(bool show)
     {
-        AnimateSection(logSection,show);
+        if (logToggle.Expanded == show) return;
         logToggle.Expanded = show;
         logToggle.Invalidate();
+        AnimateSection(logSection,show);
     }
 
-    void UpdateMap() => map.SetDisplays(screens, monitorBox.SelectedIndex, style);
+    void UpdateMap()
+    {
+        map.SetDisplays(screens,monitorBox.SelectedIndex,style);
+        var selected = screens?.ElementAtOrDefault(monitorBox.SelectedIndex);
+        displayHint.Text = selected == null ? "" : !selected.Attached ? "Disconnected" :
+            selected.Primary ? "Mirror main display" : "Extend desktop";
+    }
 
     void ApplyTheme() => ApplyTheme(dark.Checked ? 1 : 0);
 
@@ -151,6 +208,13 @@ partial class MainForm
         {
             switch (c)
             {
+                case DashboardCard card:
+                    card.Style = style;
+                    card.BackColor = style.Canvas;
+                    foreach (Control child in card.Controls) Apply(child);
+                    break;
+                case DashboardSlider slider: slider.Style = style; break;
+                case PerformancePanel: break;
                 case DashboardButton button: button.Style = style; break;
                 case DashboardCombo combo: combo.Style = style; break;
                 case DashboardCheck check: check.Style = style; break;
@@ -163,7 +227,9 @@ partial class MainForm
                     break;
             }
         }
-        Apply(dashboard);
+        Apply(this);
+        foreach (var c in new[]{viewport,dashboard,overview,advanced,rail}) c.BackColor = style.Page;
+        foreach (var c in new[]{logPreview,lockedNotice,displayHint,summaryHint,audioHint}) c.ForeColor = style.Muted;
         rail.Invalidate();
         UpdateMap();
         tabletLabel.ForeColor = style.Muted;
@@ -243,7 +309,7 @@ partial class MainForm
                 if (save.ShowDialog(this) == DialogResult.OK)
                 {
                     // Export fixed diagnostic summaries only. Raw tool output may contain paths and serials.
-                    var findings = setupList.Items.Cast<string>().Where(x=>x.StartsWith("OK  ") || x.StartsWith("Check  "));
+                    var findings = setupResults.Where(x=>x.StartsWith("OK  ") || x.StartsWith("Check  "));
                     File.WriteAllLines(save.FileName,new[]{ "Second Monitor "+AppUpdates.VersionLabel, Environment.OSVersion.ToString(),
                         statusLabel.Text, performance.Details, encoderBox.Text, captureBox.Text, fpsBox.Value+" FPS",
                         bitrateBox.Value+" kbit/s", "Displays: "+screens.Length, "Input: "+(displayOnly.Checked?"Disabled":touchCheck.Checked?"Touch":"Mouse") }.Concat(findings));

@@ -36,7 +36,16 @@ jobs:
         run: dotnet run --project tests/SecondMonitor.Tests.csproj -c Release
 
       - name: Test dashboard rendering and settings while streaming
+        env:
+          DASHBOARD_PREVIEWS: dashboard-previews
         run: dotnet run --project tests/WindowsDashboard -c Release
+
+      - name: Save native dashboard previews
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Windows-dashboard-previews
+          path: dashboard-previews/*.png
+          retention-days: 14
 
       - name: Build both local Windows packages with a fresh NuGet cache
         shell: cmd

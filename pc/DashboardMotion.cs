@@ -38,7 +38,7 @@ partial class MainForm
         // A wheel gesture passing over a closed dropdown or an unfocused
         // number field should move the page without editing the settings.
         foreach (Control field in new Control[] { monitorBox, resolutionBox, quality, encoderBox,
-            captureBox, fpsBox, bitrateBox, threadsBox, gpuOutputBox })
+            captureBox, fpsBox, bitrateBox, threadsBox, gpuOutputBox, audioVolume, audioDelay })
         {
             field.MouseWheel += (_, e) => {
                 if (field is ComboBox { DroppedDown: true } || field is NumericUpDown { ContainsFocus: true }) return;
@@ -47,7 +47,7 @@ partial class MainForm
         }
     }
 
-    int ScrollLimit => AutoScroll ? 0 : Math.Max(0, LogicalToDeviceUnits(18) + dashboard.Height - ClientSize.Height);
+    int ScrollLimit => AutoScroll ? 0 : Math.Max(0, D(32) + dashboard.Height - viewport.Height);
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -55,16 +55,9 @@ partial class MainForm
         if (e is HandledMouseEventArgs wheel) wheel.Handled = true;
         int lines = SystemInformation.MouseWheelScrollLines;
         if (lines == 0 || e.Delta == 0) return;
-        double distance = lines < 0 ? ClientSize.Height : Math.Min(ClientSize.Height, lines * LogicalToDeviceUnits(30));
+        double distance = lines < 0 ? viewport.Height : Math.Min(viewport.Height, lines * LogicalToDeviceUnits(30));
         double delta = -e.Delta * distance / 120;
         ScrollBy(delta);
-    }
-
-    void Reveal(Control control)
-    {
-        if (AutoScroll) { ScrollControlIntoView(control); return; }
-        int delta = dashboard.Top + control.Bottom + LogicalToDeviceUnits(12) - ClientSize.Height;
-        if (delta > 0) ScrollBy(delta, replace:true);
     }
 
     void ScrollBy(double delta, bool replace = false)
@@ -86,7 +79,7 @@ partial class MainForm
     {
         if (AutoScroll) return;
         offset = Math.Clamp(value,0,ScrollLimit);
-        dashboard.Top = LogicalToDeviceUnits(18)-offset;
+        dashboard.Top = D(16)-offset;
         rail.Visible = ScrollLimit > 0;
         rail.Invalidate();
     }

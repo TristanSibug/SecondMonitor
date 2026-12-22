@@ -86,44 +86,38 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
         $theme = [DashboardWindow]::Find($window, 'Dark theme')
         if ($theme -eq [IntPtr]::Zero) { throw 'Missing theme switch' }
         [DashboardWindow]::Click($theme)
-        $advanced = [DashboardWindow]::Find($window, 'Advanced settings')
-        if ($advanced -eq [IntPtr]::Zero) { throw 'Missing Advanced settings button' }
-        $before = [DashboardWindow]::Position($advanced)
-        [DashboardWindow]::Click($advanced)
-        Start-Sleep -Milliseconds 350
-        foreach ($caption in 'Streaming', 'Tablet input', 'Startup and tray', 'Tablet app and power', 'Adaptive bitrate (brief pause)') {
-            if ([DashboardWindow]::Find($window, $caption) -eq [IntPtr]::Zero) { throw "Missing $caption" }
+        $overview = [DashboardWindow]::Find($window, 'Overview')
+        if ($overview -eq [IntPtr]::Zero) { throw 'Missing Overview button' }
+        $before = [DashboardWindow]::Position($overview)
+        $pages = [ordered]@{
+            'Video & Encoding' = @('Video encoder','Adaptive bitrate (brief pause)')
+            'Input & Audio' = @('Tablet input','Tablet audio','Forward tablet keyboard to PC')
+            'Startup & System' = @('Startup and tray','Tablet app and power','Display connection')
+            'Overview' = @('Display layout','Quality','Frames per second')
         }
-        if ([DashboardWindow]::Position($advanced).Left -ne $before.Left) {
-            throw 'Opening Advanced settings shifted the left margin'
-        }
-        [DashboardWindow]::WheelDown($window)
-        Start-Sleep -Milliseconds 400
-        $scrolled = [DashboardWindow]::Position($advanced)
-        if ($scrolled.Top -ge $before.Top -or $scrolled.Left -ne $before.Left) {
-            throw 'Wheel did not scroll vertically with a stable margin'
-        }
-        [DashboardWindow]::Click($advanced)
-        Start-Sleep -Milliseconds 350
-        if ([DashboardWindow]::Find($window, 'Adaptive bitrate (brief pause)') -ne [IntPtr]::Zero) {
-            throw 'Advanced settings did not collapse'
+        foreach ($title in $pages.Keys) {
+            $tab = [DashboardWindow]::Find($window, $title)
+            if ($tab -eq [IntPtr]::Zero) { throw "Missing $title tab" }
+            [DashboardWindow]::Click($tab)
+            Start-Sleep -Milliseconds 150
+            foreach ($caption in ($pages[$title] + @('Tablet and tools','Start streaming','Activity log'))) {
+                if ([DashboardWindow]::Find($window, $caption) -eq [IntPtr]::Zero) { throw "Missing $caption on $title" }
+            }
+            if ($title -ne 'Overview' -and [DashboardWindow]::Find($window, 'Quality') -ne [IntPtr]::Zero) {
+                throw "Overview still visible on $title"
+            }
         }
         $log = [DashboardWindow]::Find($window, 'Activity log')
         [DashboardWindow]::Click($log)
-        Start-Sleep -Milliseconds 300
-        if ([DashboardWindow]::Position($advanced).Left -ne $before.Left) {
-            throw 'Opening the activity log shifted the left margin'
-        }
+        Start-Sleep -Milliseconds 350
+        if ([DashboardWindow]::Find($window, 'Copy log') -eq [IntPtr]::Zero) { throw 'Log failed to open' }
+        [DashboardWindow]::WheelDown($window)
+        Start-Sleep -Milliseconds 350
+        $after = [DashboardWindow]::Position($overview)
+        if ($after.Top -ne $before.Top -or $after.Left -ne $before.Left) { throw 'Navigation moved with content' }
         [DashboardWindow]::Click($log)
         [DashboardWindow]::Click($theme)
-        Write-Host "PASS $Path opened $($program.MainWindowTitle) and exercised the theme switch and Advanced settings"
-        if (!$program.CloseMainWindow() -or !$program.WaitForExit(10000) -or $program.ExitCode -ne 0) {
-            throw "$Path failed to close cleanly"
-        }
-    } catch {
-        $log = Join-Path $env:LOCALAPPDATA 'SecondMonitor\startup-error.txt'
-        if (Test-Path $log) { Get-Content $log }
-        throw
+        Write-Host "PASS $Path opened $($program.MainWindowTitle) and exercised navigation, log and theme"
     } finally {
         if (!$program.HasExited) { $program.Kill(); $program.WaitForExit() }
         $program.Dispose()

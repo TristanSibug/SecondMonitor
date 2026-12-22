@@ -111,6 +111,7 @@ sealed class MonitorMap : Control
         Rectangle all = active.Select(s => s.Bounds).Aggregate(Rectangle.Union);
         float scale = Math.Min((Width-2f*gap)/all.Width, (Height-2f*gap)/all.Height);
         using var label = new Font("Segoe UI Semibold", 11);
+        using var dimensions = new Font("Segoe UI", 8.5f);
         for (int i=0; i<screens.Length; i++)
         {
             var s = screens[i];
@@ -122,8 +123,17 @@ sealed class MonitorMap : Control
             targets[i] = r;
             DashboardStyle.Round(g, r, gap/2, i == selectedIndex ? style.Primary : style.Monitor);
             string caption = s.Primary && r.Width > 4*gap ? i + "  Main" : i.ToString();
-            TextRenderer.DrawText(g,caption,label,r,Color.White,
-                TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
+            string size = $"{s.Bounds.Width} × {s.Bounds.Height}";
+            var text = r;
+            if (r.Height >= LogicalToDeviceUnits(46) && r.Width >= TextRenderer.MeasureText(g,size,dimensions).Width+gap/2)
+            {
+                text.Y += LogicalToDeviceUnits(11);
+                TextRenderer.DrawText(g,size,dimensions,text,Color.White,flags);
+                text.Y -= LogicalToDeviceUnits(20);
+            }
+            TextRenderer.DrawText(g,caption,label,text,Color.White,flags);
         }
     }
 }

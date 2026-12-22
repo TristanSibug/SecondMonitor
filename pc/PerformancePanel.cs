@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 
-// Only persistent problems need an extra row for advice.
+// Both the idle summary and the live chart use the same area on Overview.
 sealed class PerformancePanel : Control
 {
     readonly StreamHealth health = new();
@@ -13,7 +13,8 @@ sealed class PerformancePanel : Control
     public string Summary { get; private set; } = "";
     bool HasData => health.Count != 0;
 
-    const int CompactHeight = 194;
+    public event Action<bool> AvailabilityChanged;
+    int MetricsTop => Height-D(health.Advice.Length == 0 ? 132 : 184);
     bool HasTablet => !Stalled && health.Latest.Decoder.HasValue;
     int Columns => HasTablet ? 4 : 3;
     public string Details { get; private set; } = "";
@@ -33,8 +34,6 @@ sealed class PerformancePanel : Control
         AccessibleRole = AccessibleRole.Grouping;
         AccessibleName = "Live performance dashboard";
         Visible = false;
-        Size = new Size(544,CompactHeight);
-        Margin = new Padding(0,14,0,0);
     }
 
     public void Reset()
@@ -42,13 +41,16 @@ sealed class PerformancePanel : Control
         health.Clear();
         Summary = Details = AccessibleDescription = "";
         Visible = false;
+        AvailabilityChanged?.Invoke(false);
     }
 
     public void UpdateSample(HealthSample sample)
     {
+        bool first = !HasData;
         health.Add(sample);
         RefreshReadings();
         Visible = true;
+        if (first) AvailabilityChanged?.Invoke(true);
     }
 
     public void CheckFreshness(long now)
@@ -75,7 +77,6 @@ sealed class PerformancePanel : Control
         if (health.Advice.Length > 0) Summary += "\n"+health.Advice;
         AccessibleDescription = Summary;
         Details = Stalled ? Summary : Summary+"\n\n"+s.Diagnostics();
-        Height = D(CompactHeight+(health.Advice.Length == 0 ? 0 : 38));
         Invalidate();
     }
 
@@ -84,10 +85,10 @@ sealed class PerformancePanel : Control
     {
         base.OnMouseMove(e);
         if (!HasData) return;
-        int col = Math.Clamp((e.X-D(18))*Columns/Math.Max(1,Width-D(36)),0,Columns-1);
-        string text = e.Y >= D(133) && e.Y < D(CompactHeight)
-            ? Help[col]
-            : e.Y >= D(48) && e.Y < D(133)
+        int index = (e.Y-MetricsTop)/D(58)*2 + (e.X >= Width/2 ? 1 : 0);
+        string text = e.Y >= MetricsTop && e.Y < MetricsTop+D(116)
+            ? index < Columns ? Help[index] : ""
+            : e.Y >= D(54) && e.Y < MetricsTop
             ? "Last 30 samples. Blue shows frames sent by the PC. Teal shows the latest tablet FPS. Gaps mean no recent tablet report."
             : health.Advice;
         if (tips.GetToolTip(this) != text) tips.SetToolTip(this,text);
@@ -105,7 +106,7 @@ sealed class PerformancePanel : Control
         if (!HasData || Width <= D(240)) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        DashboardStyle.Round(g,ClientRectangle,D(14),Style.Surface);
+        DashboardStyle.Round(g,ClientRectangle,D(12),Style.Canvas);
         int pad = D(18), inner = Width-pad*2;
         using var caption = new Font("Segoe UI",D(13),FontStyle.Regular,GraphicsUnit.Pixel);
         using var value = new Font("Segoe UI Semibold",D(17),FontStyle.Regular,GraphicsUnit.Pixel);
@@ -115,7 +116,7 @@ sealed class PerformancePanel : Control
             var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
             if (right) flags |= TextFormatFlags.Right;
-            TextRenderer.DrawText(g,text,font,new Rectangle(x,D(y),width,D(height)),color,flags);
+            TextRenderer.DrawText(g,text,font,new Rectangle(x,y,width,D(height)),color,flags);
         }
         void Dot(Color color,int x,int y,int radius)
         {
@@ -131,37 +132,34 @@ sealed class PerformancePanel : Control
             HealthState.Usb or HealthState.Stalled => DashboardStyle.Blend(Style.Darkness,0xBE3543,0xFF828D),
             _ => DashboardStyle.Blend(Style.Darkness,0xA04C08,0xFFBD74)
         };
-        Dot(status,pad+D(5),25,5);
-        Label(health.Title,value,Style.Ink,pad+D(18),10,inner/2-D(18),30);
-        Label(Source,caption,Style.Muted,pad+inner/2,12,inner/2,26,true);
+        Dot(status,pad+D(5),26,5);
+        Label(health.Title,value,Style.Ink,pad+D(18),D(11),inner-D(18),30);
+        Label(Source,caption,Style.Muted,pad,D(42),inner,22);
 
-        int col = inner/4;
+        int col = inner/2;
         for (int i=0;i<(HasTablet ? 2 : 1);i++)
         {
             int x = pad+col*i;
-            Dot(i == 0 ? Style.Accent : teal,x+D(4),65,4);
-            Label(i == 0 ? "PC FPS" : "Tablet FPS",caption,Style.Muted,x+D(15),53,col-D(20),23);
-            Label(i == 0 ? PcFps : TabletFps,large,Style.Ink,x,76,col-D(6),36);
+            Dot(i == 0 ? Style.Accent : teal,x+D(4),88,4);
+            Label(i == 0 ? "PC FPS" : "Tablet FPS",caption,Style.Muted,x+D(15),D(76),col-D(20),23);
+            Label(i == 0 ? PcFps : TabletFps,large,Style.Ink,x,D(100),col-D(6),36);
         }
-
-        int left = pad+(HasTablet ? 2 : 1)*col;
-        int plotWidth = Width-pad-left;
-        Label($"Target {health.Latest.Pc.Fps} FPS",caption,Style.Muted,left,48,plotWidth,20,true);
-        Plot(g,new Rectangle(left,D(74),plotWidth,D(34)),teal);
+        Label($"Target {health.Latest.Pc.Fps} FPS",caption,Style.Muted,pad,D(138),inner,20,true);
+        int top = MetricsTop;
+        Plot(g,new Rectangle(pad,D(166),inner,Math.Max(D(22),top-D(192))),teal);
         using var line = new Pen(Style.Line,Math.Max(1,D(1)));
-        g.DrawLine(line,pad,D(125),Width-pad,D(125));
-        col = inner/Columns;
+        g.DrawLine(line,pad,top-D(10),Width-pad,top-D(10));
         for (int i=0;i<Columns;i++)
         {
-            int x = pad+col*i;
-            const int top = 136;
-            Label(Labels[i],caption,Style.Muted,x,top,col-D(4),20);
-            Label(values[i],value,Style.Ink,x,top+19,col-D(4),26);
+            int x = pad+col*(i%2), y = top+(i/2)*D(58);
+            Label(Labels[i],caption,Style.Muted,x,y,col-D(4),20);
+            Label(values[i],value,Style.Ink,x,y+D(20),col-D(4),26);
         }
         if (health.Advice.Length > 0)
         {
-            g.DrawLine(line,pad,D(191),Width-pad,D(191));
-            Label(health.Advice,caption,Style.Ink,pad,196,inner,30);
+            g.DrawLine(line,pad,Height-D(66),Width-pad,Height-D(66));
+            TextRenderer.DrawText(g,health.Advice,caption,new Rectangle(pad,Height-D(58),inner,D(53)),Style.Ink,
+                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak);
         }
     }
 

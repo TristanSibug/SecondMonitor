@@ -11,7 +11,7 @@ partial class MainForm
 
     void BuildLog()
     {
-        dashboard.Controls.Add(logSection);
+        Controls.Add(logSection);
         logSection.Visible = false;
         technicalLog = AddCheck(logSection,"Technical details",0,4);
         technicalLog.Width = 202;
@@ -30,7 +30,7 @@ partial class MainForm
             try { Clipboard.SetText(logBox.Text); Notify("Visible log copied"); }
             catch (ExternalException) { Notify("Clipboard busy. Try copying again."); }
         };
-        clear.Click += (_,_) => { activity.Clear(); logBox.Clear(); useCpu.Visible = false; };
+        clear.Click += (_,_) => { activity.Clear(); logBox.Clear(); logPreview.Text = ""; useCpu.Visible = false; };
         useCpu.Click += (_,_) => {
             if (!useCpu.Enabled) return;
             captureBox.SelectedIndex = 0;

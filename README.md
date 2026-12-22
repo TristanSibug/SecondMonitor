@@ -34,7 +34,13 @@ There’s no account, subscription or time limit.
 the tablet stuck on **Waiting for Windows PC** after sleep. If you already
 have **Android v1.2**, you only need to update the Windows app.
 
+The **v1.7.0** source build has four settings pages and keeps the streaming
+controls visible as you switch pages. The published v1.6.2 build still uses
+**Advanced settings**.
+
 ## Screenshots
+
+These screenshots show the v1.6 interface.
 
 <p align="center">
   <img src="docs/screenshots/windows-light.png" width="390" alt="Light theme with display 1 selected and streaming to the tablet at 1280 × 800">
@@ -138,7 +144,7 @@ choose a mode and start streaming. The list shows 32-bit modes from 24 to
 60 Hz offered by the driver. **Tablet and tools > Match tablet resolution**
 suggests the closest mode for the tablet’s current size and orientation.
 
-To apply a match each time the tablet connects, turn on **Advanced settings >
+To apply a match each time the tablet connects, turn on **Startup & System >
 Display connection > Match resolution on connect**. It skips the main display
 and modes with the wrong orientation. A mode change can briefly interrupt video.
 
@@ -151,12 +157,18 @@ the new dimensions. If the display disappears, the app waits for it to return.
 
 ## Options
 
-Choose the display, resolution, frame rate and quality in the main window.
-The **Dark theme** switch is next to **Activity log**.
+In v1.7.0, use the sidebar or the tabs across the top in a smaller window.
+You can stop streaming from any page to change settings.
 
-Open **Advanced settings** to change the video encoder, capture method,
-touch controls or startup behavior. Scroll down for **Tablet app and power**,
-**Display connection** and **Tablet audio**.
+| Page | What you can change |
+|---|---|
+| Overview | Select a display, resolution and quality preset. Choose 30, 60, 90 or 120 FPS or type a custom rate. |
+| Video & Encoding | Choose capture and encoding settings, adjust bitrate or enable the live dashboard. |
+| Input & Audio | Configure touch, keyboard forwarding, tablet volume and audio delay. |
+| Startup & System | Manage startup, tray behavior, tablet power and display reconnection. |
+
+The bottom bar shows the latest log message when space allows. Open
+**Activity log** for the full history or **Check setup** to run diagnostics.
 
 ### Quality presets
 
@@ -265,7 +277,7 @@ tablet keyboard to PC** on Windows. Only do this on a tablet you trust.
 Audio is off by default. It requires Windows app v1.6.0 or later and
 tablet app v1.2 or later.
 
-1. Stop streaming and open **Advanced settings > Tablet audio**.
+1. Stop streaming and open **Input & Audio > Tablet audio**.
 2. Turn on **Play PC audio on tablet**. **Tablet volume** starts at 80%
    and doesn’t change your Windows volume.
 3. Click **Start streaming**. If you hear sound before you see the matching
@@ -322,8 +334,8 @@ what you want to measure.
 
 #### Reading the live dashboard
 
-Turn on **Advanced settings > Streaming > Live performance dashboard** before
-you start streaming. The chart below the controls shows the last 30 samples.
+Turn on **Video & Encoding > Streaming > Live performance dashboard** before
+you start streaming. The chart on **Overview** shows the last 30 samples.
 Blue tracks frames the PC sends. The dashed teal line tracks frames the
 tablet sends to its display. In the [dashboard screenshot](#screenshots),
 the PC sends 61.3 FPS and the tablet keeps up with the 60 FPS target.
@@ -454,14 +466,14 @@ It stops if debugging is enabled or the certificate differs from the one
 used for Android v1.1. Keep a private backup of the original keystore.
 To test with your own key, use [the debug build](#android-app).
 
-For Windows v1.6.2, the three files appear in `installer\output\v1.6.2\`.
+For Windows v1.7.0, the three files appear in `installer\output\v1.7\`.
 Rebuilding the same version replaces its release files. Older version folders
 in `installer\output` stay where they are.
 
 | File | Contents |
 |---|---|
-| `SecondMonitorSetup-1.6.2.exe` | Windows installer with the tablet app and USB installer |
-| `SecondMonitor-1.6.2.exe` | Portable Windows app |
+| `SecondMonitorSetup-1.7.0.exe` | Windows installer with the tablet app and USB installer |
+| `SecondMonitor-1.7.0.exe` | Portable Windows app |
 | `SecondMonitor-1.2.apk` | Signed Android release with debugging disabled |
 
 Use the local build for releases. The GitHub Actions compatibility build

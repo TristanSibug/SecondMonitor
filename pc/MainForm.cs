@@ -69,7 +69,6 @@ partial class MainForm : Form
     bool stopping;
     Label statusLabel;
     readonly PerformancePanel performance = new();
-    bool revealPerformance;
     CheckBox sendAudio, matchResolution;
     NumericUpDown audioVolume, audioDelay;
     TextBox logBox;               // the big text area at the bottom
@@ -182,10 +181,7 @@ partial class MainForm : Form
         engine.Stats += sample => RunOnUi(() => {
             if (sample == null) { performance.Reset(); return; }
             if (!isRunningNow || Live?.Playing != true) return;
-            bool reveal = revealPerformance && Visible && WindowState != FormWindowState.Minimized;
-            revealPerformance = false;
             performance.UpdateSample(sample);
-            if (reveal) Reveal(performance);
         });
 
         FormClosing += OnFormClosing;
@@ -247,87 +243,54 @@ partial class MainForm : Form
     // ==================================================================
     // BuildControls: creates every control and puts it on the window
     // ==================================================================
-    void BuildControls(Panel basic, Panel actionsRow)
+    void BuildControls()
     {
-        monitorBox = AddList(basic, "Display", 0, 260);
-        monitorBox.DropDownWidth = LogicalToDeviceUnits(360);
+        monitorBox = AddList(basic, "Display");
         refreshButton = new DashboardButton { Text = "Refresh" };
-        refreshButton.SetBounds(456, 0, 88, 34);
         refreshButton.Click += delegate { RefreshMonitors(); };
         basic.Controls.Add(refreshButton);
 
-        resolutionBox = AddList(basic, "Resolution", 1, 260);
+        resolutionBox = AddList(basic, "Resolution");
         applyResButton = new DashboardButton { Text = "Apply" };
-        applyResButton.SetBounds(456, 44, 88, 34);
         applyResButton.Click += async (_,_) => await ApplySelectedResolution();
         basic.Controls.Add(applyResButton);
-        fpsBox = AddNumber(basic, "Frames per second", 2, 10, 120, 5);
+        fpsBox = AddNumber(basic, "Frames per second", 10, 120, 5);
+        BuildQualityControls(basic);
+        BuildFrameRates();
 
-        encoderBox = AddList(advanced, "Video encoder", 0);
+        encoderBox = AddList(video, "Video encoder");
         encoderBox.Items.AddRange(EncoderNames);
-        captureBox = AddList(advanced, "Capture method", 1);
+        captureBox = AddList(video, "Capture method");
         captureBox.Items.Add("Standard (CPU capture, most compatible)");
         captureBox.Items.Add("GPU capture (experimental, lightest)");
-        bitrateBox = AddNumber(advanced, "Video bitrate (kbit/s)", 2, 1000, 50000, 1000);
-        threadsBox = AddNumber(advanced, "CPU threads (0 = auto)", 3, 0, 16, 1);
-        gpuOutputBox = AddNumber(advanced, "GPU display (−1 = auto)", 4, -1, 15, 1);
+        bitrateBox = AddNumber(video, "Video bitrate (kbit/s)", 1000, 50000, 1000);
+        threadsBox = AddNumber(video, "CPU threads (0 = auto)", 0, 16, 1);
+        gpuOutputBox = AddNumber(video, "GPU display (−1 = auto)", -1, 15, 1);
 
-        // Group by purpose, keeping the same order whatever the saved preferences.
-        int nextGroupTop = 228;
-        Panel Options(string title)
-        {
-            var group = new DashboardPanel {
-                AccessibleName = title, AccessibleRole = AccessibleRole.Grouping,
-                Size = new Size(544, 84), Top = nextGroupTop
-            };
-            var heading = new Label { Text = title, Font = new Font("Segoe UI Semibold", 10), AutoSize = true };
-            group.Controls.Add(heading);
-            group.Paint += (_, e) => {
-                using var pen = new Pen(style.Line);
-                int y = heading.Height / 2;
-                e.Graphics.DrawLine(pen, heading.Right + group.LogicalToDeviceUnits(10), y, group.Width, y);
-            };
-            nextGroupTop = group.Bottom + 18;
-            advanced.Controls.Add(group);
-            return group;
-        }
+        priorityCheck = Option(streaming, "Lower priority (game gets CPU first)", "Give games priority over encoding.");
+        showFpsCheck = Option(streaming, "Live performance dashboard", "Show the FPS chart on Overview.");
+        fallback = Option(streaming, "Allow automatic fallback", "Try CPU capture or encoding after repeated failures.");
+        adaptive = Option(streaming, "Adaptive bitrate (brief pause)", "Reduce bitrate when USB writes slow down.");
 
-        var streaming = Options("Streaming");
-        priorityCheck = AddCheck(streaming, "Lower priority (game gets CPU first)", 0, 26);
-        showFpsCheck = AddCheck(streaming, "Live performance dashboard", 278, 26);
-        fallback = AddCheck(streaming, "Allow automatic fallback", 0, 56);
-        adaptive = AddCheck(streaming, "Adaptive bitrate (brief pause)", 278, 56);
+        displayOnly = Option(input, "Display only (disable input)", "Block touch, pen and keyboard input.");
+        touchCheck = Option(input, "Use Windows touch gestures", "Turn off for mouse controls.");
+        keyboard = Option(input, "Forward tablet keyboard to PC", "Type in the active Windows app.");
+        rightClick = Option(input, "Long press for right click", "In mouse mode, hold for 600 ms.");
+        sendAudio = Option(audio, "Play PC audio on tablet", "PC speakers stay on.");
+        audioVolume = AddNumber(audio,"Tablet volume (%)",0,100,5);
+        audioDelay = AddNumber(audio,"Audio delay (ms)",0,500,10);
 
-        var input = Options("Tablet input");
-        displayOnly = AddCheck(input, "Display only (disable input)", 0, 26);
-        touchCheck = AddCheck(input, "Use Windows touch gestures", 278, 26);
-        keyboard = AddCheck(input, "Forward tablet keyboard to PC", 0, 56);
-        rightClick = AddCheck(input, "Long press for right click", 278, 56);
-
-        var startup = Options("Startup and tray");
-        runWithWindowsCheck = AddCheck(startup, "Run when Windows starts", 0, 26);
-        autoStartCheck = AddCheck(startup, "Stream on launch", 278, 26);
-        startInTrayCheck = AddCheck(startup, "Start hidden in the tray", 0, 56);
-        closeToTrayCheck = AddCheck(startup, "Keep running in tray when closed", 278, 56);
-
-        var tablet = Options("Tablet app and power");
-        autoOpenCheck = AddCheck(tablet, "Open tablet app automatically", 0, 26);
-        closeTabletCheck = AddCheck(tablet, "Close tablet app when stopped", 278, 26);
-        knownTablet = AddCheck(tablet, "Start when saved tablet connects", 0, 56);
-        pauseAtDisplayTimeoutCheck = AddCheck(tablet, "Pause at Windows display timeout", 278, 56);
-        var connection = Options("Display connection");
-        reconnect = AddCheck(connection, "Reconnect saved monitor on launch", 0, 26);
-        matchResolution = AddCheck(connection, "Match resolution on connect", 278, 26);
+        runWithWindowsCheck = Option(startup, "Run when Windows starts", "Launch when you sign in.");
+        autoStartCheck = Option(startup, "Stream on launch", "Start streaming when the monitor is ready.");
+        startInTrayCheck = Option(startup, "Start hidden in the tray", "Open the window from the tray icon.");
+        closeToTrayCheck = Option(startup, "Keep running in tray when closed", "Choose Exit in the tray to quit.");
+        autoOpenCheck = Option(tabletPower, "Open tablet app automatically");
+        closeTabletCheck = Option(tabletPower, "Close tablet app when stopped");
+        knownTablet = Option(tabletPower, "Start when saved tablet connects");
+        pauseAtDisplayTimeoutCheck = Option(tabletPower, "Pause at Windows display timeout");
+        reconnect = Option(connection, "Reconnect saved monitor on launch");
+        matchResolution = Option(connection, "Match resolution on connect");
         matchResolution.CheckedChanged += (_,_) => matchedSerial = null;
-        connection.Height = 56;
-        var audio = Options("Tablet audio");
-        audio.Top = connection.Bottom+18;
-        sendAudio = AddCheck(audio,"Play PC audio on tablet",0,26);
-        var levels = new DashboardPanel { Top=audio.Top+58, Size=new Size(544,88) };
-        advanced.Controls.Add(levels);
-        audio.Height = 56;
-        audioVolume = AddNumber(levels,"Tablet volume (%)",0,0,100,5);
-        audioDelay = AddNumber(levels,"Audio delay (ms)",1,0,500,10);
         autoStartCheck.CheckedChanged += (_,_) => {
             if (!loading && !autoStartCheck.Checked) ClearLegacyStartup();
         };
@@ -338,29 +301,24 @@ partial class MainForm : Form
                 autoStartCheck.Checked = false;
             }
         };
-        advanced.Size = new Size(544,levels.Bottom);
 
         startButton = new DashboardButton(ButtonKind.Start) { Text = "Start streaming" };
         startButton.Font = new Font("Segoe UI Semibold", 10);
-        startButton.SetBounds(0, 0, 168, 40);
         startButton.Click += OnStartClicked;
-        actionsRow.Controls.Add(startButton);
+        header.Controls.Add(startButton);
 
         stopButton = new DashboardButton(ButtonKind.Stop) { Text = "Stop streaming" };
         stopButton.Font = startButton.Font;
-        stopButton.SetBounds(0, 0, 168, 40);
         stopButton.Click += OnStopClicked;
-        actionsRow.Controls.Add(stopButton);
+        header.Controls.Add(stopButton);
 
         monitorToggleButton = new DashboardButton { Text = "Connect monitor" };
-        monitorToggleButton.SetBounds(178, 0, 200, 40);
         monitorToggleButton.Click += OnMonitorToggleClicked;
-        actionsRow.Controls.Add(monitorToggleButton);
+        footer.Controls.Add(monitorToggleButton);
 
         checkSetupButton = new DashboardButton { Text = "Check setup" };
-        checkSetupButton.SetBounds(388, 0, 156, 40);
         checkSetupButton.Click += OnCheckSetupClicked;
-        actionsRow.Controls.Add(checkSetupButton);
+        footer.Controls.Add(checkSetupButton);
 
         statusLabel = new Label { Text = "Stopped", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
 
@@ -372,31 +330,34 @@ partial class MainForm : Form
         logBox.ScrollBars = ScrollBars.Vertical;
     }
 
-    void AddLabel(Control parent, string text, int row)
+    readonly System.Collections.Generic.Dictionary<Control, Label> fieldLabels = new();
+
+    void AddLabel(Control parent, Control field, string text)
     {
         var label = new Label { Text = text, TextAlign = ContentAlignment.MiddleLeft };
-        label.SetBounds(0, row * 44, 184, 34);
+        fieldLabels.Add(field,label);
         parent.Controls.Add(label);
     }
 
-    ComboBox AddList(Control parent, string text, int row, int width = 356)
+    ComboBox AddList(Control parent, string text)
     {
-        AddLabel(parent, text, row);
-        var list = new DashboardCombo { AccessibleName = text };
-        list.SetBounds(188, row * 44, width, 34);
+        var list = new DashboardCombo { AccessibleName = text, DropDownWidth = LogicalToDeviceUnits(360) };
+        AddLabel(parent,list,text);
         parent.Controls.Add(list);
         return list;
     }
 
-    NumericUpDown AddNumber(Control parent, string text, int row, int min, int max, int step)
+    NumericUpDown AddNumber(Control parent, string text, int min, int max, int step)
     {
-        AddLabel(parent, text, row);
         var field = new DashboardPanel();
-        field.SetBounds(188, row * 44, 120, 34);
         var box = new NumericUpDown {
             AccessibleName = text, Minimum = min, Maximum = max, Increment = step, BorderStyle = BorderStyle.None
         };
-        box.SetBounds(12, 8, 98, 20);
+        AddLabel(parent,box,text);
+        field.Resize += (_,_) => {
+            int inset = field.LogicalToDeviceUnits(10);
+            box.SetBounds(inset,(field.Height-box.Height)/2,Math.Max(inset,field.Width-2*inset),box.Height);
+        };
         // Retain the native spin buttons' repeat and keyboard behavior.
         foreach (Control child in box.Controls)
         {
@@ -972,6 +933,8 @@ partial class MainForm : Form
     {
         bool legacy = settings.StreamOnlyAfterReconnect;
         autoStartCheck.Text = legacy ? "Stream only after reconnect" : "Stream on launch";
+        ((DashboardCheck)autoStartCheck).Detail = legacy ? "Only start when restoring a disconnected monitor." :
+            "Start streaming when the monitor is ready.";
         string hint = legacy
             ? "Your previous setup starts video only when restoring a disconnected monitor. Uncheck to disable, then check again to stream on every launch."
             : "Start streaming on launch when the selected display is ready.";
@@ -1028,9 +991,8 @@ partial class MainForm : Form
     // ==================================================================
     void SetRunning(bool isRunning)
     {
-        // Reveal once per Start, never drag the page back after a cable reconnect.
-        if (!isRunningNow && isRunning) revealPerformance = showFpsCheck.Checked;
         isRunningNow = isRunning;
+        lockedNotice.Visible = isRunning;
         startButton.Visible = !isRunning;
         stopButton.Visible = isRunning;
         checkSetupButton.Enabled = !isRunning && !checkingSetup;
@@ -1156,9 +1118,8 @@ partial class MainForm : Form
     // ==================================================================
     void OnCheckSetupClicked(object sender, EventArgs e)
     {
-        setupList.Items.Clear();
-        setupList.Visible = true;
-        Reveal(setupList);
+        setupResults.Clear();
+        ShowLog(true);
         if (IsRunWithWindows())
             AppendLog(DisabledByWindows() ? "[setup] Check  " + DisabledStartupHint :
                 "[setup] OK  This copy is registered to start with Windows.");
@@ -1435,15 +1396,11 @@ partial class MainForm : Form
     // ==================================================================
     void AppendLog(string message)
     {
-        if (message.StartsWith("[setup] "))
-        {
-            string result = message.Substring(8);
-            setupList.Items.Add(result);
-            setupList.TopIndex = Math.Max(0, setupList.Items.Count - 5);
-        }
+        if (message.StartsWith("[setup] ")) setupResults.Add(message.Substring(8));
         bool suggested = activity.SuggestCpu;
         string line = activity.Add(message,technicalLog.Checked);
         if (activity.SuggestCpu && !suggested) useCpu.Visible = true;
+        if (line != "") logPreview.Text = message;
         if (line == null) RefreshLog();
         else if (line.Length > 0) logBox.AppendText(line);
     }
