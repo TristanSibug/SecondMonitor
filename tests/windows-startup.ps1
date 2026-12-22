@@ -93,7 +93,7 @@ function Test-DashboardStartup([string]$Path, [bool]$LocalBuild) {
             'Video & Encoding' = @('Video encoder','Adaptive bitrate (brief pause)')
             'Input & Audio' = @('Tablet input','Tablet audio','Forward tablet keyboard to PC')
             'Startup & System' = @('Startup and tray','Tablet app and power','Display connection')
-            'Overview' = @('Display layout','Quality','Frames per second')
+            'Overview' = @('Display layout','Quality','Frame rate')
         }
         foreach ($title in $pages.Keys) {
             $tab = [DashboardWindow]::Find($window, $title)
