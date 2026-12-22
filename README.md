@@ -30,13 +30,9 @@ Windows apps. Video, touch and optional audio travel over the same USB cable.
 There’s no account, subscription or time limit.
 
 [Download the Windows installer](../../releases) to install both apps.
-[Windows v1.6.2](docs/releases/v1.6.2.md) fixes a problem that could leave
-the tablet stuck on **Waiting for Windows PC** after sleep. If you already
+[Windows v1.7.0](docs/releases/v1.7.0.md) groups settings into four pages
+and keeps the streaming controls visible on every page. If you already
 have **Android v1.2**, you only need to update the Windows app.
-
-The **v1.7.0** source build has four settings pages and keeps the streaming
-controls visible as you switch pages. The published v1.6.2 build still uses
-**Advanced settings**.
 
 ## Screenshots
 
@@ -82,7 +78,7 @@ bar. To check the Android version, stop streaming and open **Tablet and
 tools > Identify tablet** on the PC.
 
 - **Android v1.2** is already up to date. Skip the tablet installation
-  step when updating Windows to v1.6.2.
+  step when updating the Windows app.
 - **Android v1.1** still supports video and touch. Update to v1.2 for
   [tablet audio](#tablet-audio), pen pressure on supported devices and
   [tablet FPS](#performance-and-diagnostics). Leave the app installed,
@@ -158,7 +154,8 @@ the new dimensions. If the display disappears, the app waits for it to return.
 ## Options
 
 In v1.7.0, use the sidebar or the tabs across the top in a smaller window.
-You can stop streaming from any page to change settings.
+You can stop streaming from any page to change settings. On
+[v1.6.2](docs/releases/v1.6.2.md), open **Advanced settings** instead.
 
 | Page | What you can change |
 |---|---|
