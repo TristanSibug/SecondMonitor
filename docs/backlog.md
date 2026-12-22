@@ -3,7 +3,6 @@
 ## Pending checks
 
 - [ ] **Q01 · Android behavior.** Portrait orientation works on the tested tablet. The remaining checks cover the reconnect notice, lock and unlock, and returning to video without stale input.
-- [ ] **Q03 · Recovery after Windows sleep.** On v1.6.1 the tablet stayed on “Waiting for Windows PC” for over four minutes after wake, even after stopping and starting the stream. Retest the ADB and GPU recovery changes with USB connected. Confirm that video and touch return on the same display without restarting either app or reconnecting the cable.
 - [ ] **Q06 · Test the next Android update in place.** Keep this reminder in every backlog review until the test passes. Leave v1.2 installed. When the next signed APK is ready, run Setup and select **Install or update the tablet app over USB**. Verify the new version, saved settings, video and touch without uninstalling. See the [upgrade checks](app-acceptance.md#q06--apk-and-distribution).
 
 ## Later verification
@@ -21,6 +20,7 @@
 
 ## Closed checks
 
+- [x] **Q03 · Recovery after Windows sleep.** The tablet reconnected after the PC woke up in the physical retest of the [v1.6.2 fix](releases/v1.6.2.md).
 - **Q07 · Website review** is complete.
 - **Q04 · Extended streaming test**, **Q05 · Manual Windows test matrix** and **Q09 · Formal benchmarks** are out of scope.
 

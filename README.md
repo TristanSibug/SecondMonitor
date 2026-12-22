@@ -30,9 +30,9 @@ Windows apps. Video, touch and optional audio travel over the same USB cable.
 There’s no account, subscription or time limit.
 
 [Download the Windows installer](../../releases) to install both apps.
-[Windows v1.6.1](docs/releases/v1.6.1.md) improves streaming after sleep
-and makes it easier to pick the right tablet. If you already have **Android
-v1.2**, you only need to update the Windows app.
+[Windows v1.6.2](docs/releases/v1.6.2.md) fixes a problem that could leave
+the tablet stuck on **Waiting for Windows PC** after sleep. If you already
+have **Android v1.2**, you only need to update the Windows app.
 
 ## Screenshots
 
@@ -76,7 +76,7 @@ bar. To check the Android version, stop streaming and open **Tablet and
 tools > Identify tablet** on the PC.
 
 - **Android v1.2** is already up to date. Skip the tablet installation
-  step when updating Windows to v1.6.1.
+  step when updating Windows to v1.6.2.
 - **Android v1.1** still supports video and touch. Update to v1.2 for
   [tablet audio](#tablet-audio), pen pressure on supported devices and
   [tablet FPS](#performance-and-diagnostics). Leave the app installed,
@@ -454,14 +454,14 @@ It stops if debugging is enabled or the certificate differs from the one
 used for Android v1.1. Keep a private backup of the original keystore.
 To test with your own key, use [the debug build](#android-app).
 
-For Windows v1.6.1, the three files appear in `installer\output\v1.6.1\`.
-Rebuilding the same version replaces its release files. The previous
-`v1.6` folder and any older files in `installer\output` stay where they are.
+For Windows v1.6.2, the three files appear in `installer\output\v1.6.2\`.
+Rebuilding the same version replaces its release files. Older version folders
+in `installer\output` stay where they are.
 
 | File | Contents |
 |---|---|
-| `SecondMonitorSetup-1.6.1.exe` | Windows installer with the tablet app and USB installer |
-| `SecondMonitor-1.6.1.exe` | Portable Windows app |
+| `SecondMonitorSetup-1.6.2.exe` | Windows installer with the tablet app and USB installer |
+| `SecondMonitor-1.6.2.exe` | Portable Windows app |
 | `SecondMonitor-1.2.apk` | Signed Android release with debugging disabled |
 
 Use the local build for releases. The GitHub Actions compatibility build
