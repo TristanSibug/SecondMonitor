@@ -38,9 +38,10 @@ partial class MainForm
         TextAlign = ContentAlignment.MiddleLeft
     };
 
-    static DashboardCheck Option(Panel parent, string name, string detail = "")
+    DashboardCheck Option(Panel parent, string name, string detail = "")
     {
         var option = new DashboardCheck { Text = name, Detail = detail, Cursor = Cursors.Hand };
+        option.CheckedChanged += SlideSwitch;
         parent.Controls.Add(option);
         return option;
     }

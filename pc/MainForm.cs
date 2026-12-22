@@ -20,6 +20,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -255,6 +256,8 @@ partial class MainForm : Form
         applyResButton.Click += async (_,_) => await ApplySelectedResolution();
         basic.Controls.Add(applyResButton);
         fpsBox = AddNumber(basic, "Frames per second", 10, 120, 5);
+        fieldLabels[fpsBox].Text = "Frame rate";
+        fpsBox.TextAlign = HorizontalAlignment.Center;
         BuildQualityControls(basic);
         BuildFrameRates();
 
@@ -356,7 +359,14 @@ partial class MainForm : Form
         AddLabel(parent,box,text);
         field.Resize += (_,_) => {
             int inset = field.LogicalToDeviceUnits(10);
-            box.SetBounds(inset,(field.Height-box.Height)/2,Math.Max(inset,field.Width-2*inset),box.Height);
+            int left = inset;
+            if (box.TextAlign == HorizontalAlignment.Center)
+            {
+                // Balance the native spinner on the right of the edit control.
+                inset = field.LogicalToDeviceUnits(6);
+                left = inset + box.Controls.Cast<Control>().First(c => c is not TextBoxBase).Width;
+            }
+            box.SetBounds(left,(field.Height-box.Height)/2,Math.Max(inset,field.Width-left-inset),box.Height);
         };
         // Retain the native spin buttons' repeat and keyboard behavior.
         foreach (Control child in box.Controls)
@@ -377,8 +387,11 @@ partial class MainForm : Form
         // Windows overrides disabled edit text with system gray, even on dark surfaces.
         field.Paint += (_, e) => {
             DashboardStyle.Round(e.Graphics, Rectangle.Inflate(field.ClientRectangle,-1,-1),
-                field.LogicalToDeviceUnits(7), style.Surface, box.ContainsFocus ? style.Accent : null);
-            if (!box.Enabled)
+                field.LogicalToDeviceUnits(8), style.Surface, box.ContainsFocus ? style.Accent : null);
+            if (box.Enabled) return;
+            if (box == fpsBox)
+                DashboardButton.DrawNumber(e.Graphics,box.Value.ToString(),box.Font,field.ClientRectangle,style.Muted);
+            else
                 TextRenderer.DrawText(e.Graphics, box.Value.ToString(), box.Font,
                     Rectangle.Inflate(field.ClientRectangle, -field.LogicalToDeviceUnits(10), 0),
                     style.Muted, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
@@ -396,6 +409,7 @@ partial class MainForm : Form
     CheckBox AddCheck(Control parent, string text, int x, int y)
     {
         CheckBox box = new DashboardCheck { Cursor = Cursors.Hand };
+        box.CheckedChanged += SlideSwitch;
         box.Text = text;
         box.SetBounds(x, y, 266, 26);
         parent.Controls.Add(box);

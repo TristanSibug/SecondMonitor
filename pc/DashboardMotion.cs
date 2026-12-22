@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -22,6 +23,23 @@ partial class MainForm
     double themeFrom;
     bool scrolling, fading;
 
+    readonly HashSet<DashboardCheck> slides = new();
+
+    void SlideSwitch(object sender, EventArgs args)
+    {
+        var toggle = (DashboardCheck)sender;
+        long now = Environment.TickCount64;
+        if (!toggle.Visible || !toggle.Enabled || loading || !CanAnimate())
+        {
+            slides.Remove(toggle);
+            toggle.AdvanceSlide(now,finish:true);
+            return;
+        }
+        toggle.BeginSlide(now);
+        slides.Add(toggle);
+        motion.Start();
+    }
+
     void InitializeMotion()
     {
         motion.Tick += AdvanceMotion;
@@ -30,6 +48,8 @@ partial class MainForm
         VisibleChanged += (_,_) => {
             if (Visible || IsDisposed || Disposing) return;
             FinishSections();
+            foreach (var toggle in slides) toggle.AdvanceSlide(0,finish:true);
+            slides.Clear();
             motion.Stop();
             scrolling = fading = false;
             ApplyTheme();
@@ -96,6 +116,11 @@ partial class MainForm
     void AdvanceMotion(object sender, EventArgs args)
     {
         AdvanceSections();
+        if (slides.Count > 0)
+        {
+            long tick = Environment.TickCount64;
+            slides.RemoveWhere(toggle => !toggle.AdvanceSlide(tick,finish:!toggle.Visible));
+        }
         // Let a scrollbar drag, keyboard navigation or a collapsed section take over.
         if (scrolling && (ScrollLimit == 0 || scroll.Offset != offset)) scrolling = false;
         if (scrolling)
@@ -114,6 +139,6 @@ partial class MainForm
             ApplyTheme(themeFrom + (target-themeFrom)*ease);
             fading = t < 1;
         }
-        if (!scrolling && !fading && sections.Count == 0) motion.Stop();
+        if (!scrolling && !fading && slides.Count == 0 && sections.Count == 0) motion.Stop();
     }
 }

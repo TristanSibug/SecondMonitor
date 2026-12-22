@@ -49,6 +49,7 @@ partial class MainForm
         {
             foreach (string action in actions)
                 target.Items.Add(action,null,async (_,_) => await ToolAction(action));
+            DashboardMenu.Shape(target);
             target.ShowItemToolTips = true;
             target.Padding = new Padding(4,6,4,6);
             foreach (var item in target.Items.OfType<ToolStripMenuItem>())
@@ -66,6 +67,11 @@ partial class MainForm
         }
 
         menu.Items.Add(devicesMenu);
+        var choicesMenu = (ToolStripDropDownMenu)devicesMenu.DropDown;
+        choicesMenu.ShowImageMargin = false;
+        choicesMenu.ShowCheckMargin = true;
+        choicesMenu.Padding = new Padding(4,6,4,6);
+        DashboardMenu.Shape(choicesMenu);
         AddActions(menu,"Identify tablet","Match tablet resolution","Install bundled APK…");
         menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
         AddGroup("Touch tools","Test Windows touch","Calibrate touch…","Reset touch calibration…");
@@ -83,7 +89,7 @@ partial class MainForm
                 if (serial == settings.TabletSerial && string.IsNullOrEmpty(model)) model = settings.TabletModel;
                 string label = TabletInfo.MenuLabel(serial, model, choices, devices.Contains(serial));
                 var entry = new ToolStripMenuItem(label.Replace("&", "&&")) {
-                    Checked = settings.TabletSerial == serial, Padding = new Padding(8,6,8,6)
+                    Checked = settings.TabletSerial == serial, Padding = new Padding(10,8,10,8)
                 };
                 entry.Click += (_,_) => {
                     if (isRunningNow || working) return;

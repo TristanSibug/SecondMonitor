@@ -34,14 +34,22 @@ sealed class DashboardStyle(double darkness)
     public readonly Color Live = Blend(darkness, 0x06966D, 0x51DAAD);
     public readonly Color Monitor = Blend(darkness, 0x60738E, 0x485973);
 
+    // .NET 10 passes the Size to AddArc as the full ellipse, even though
+    // AddRoundedRectangle names it "radius". Keep our units in actual radii.
+    public static GraphicsPath RoundedPath(Rectangle rect, int radius)
+    {
+        var path = new GraphicsPath();
+        int diameter = Math.Min(2*radius, Math.Min(rect.Width,rect.Height));
+        path.AddRoundedRectangle(rect,new Size(diameter,diameter));
+        return path;
+    }
+
     public static void Round(Graphics g, Rectangle rect, int radius, Color color, Color? outline = null)
     {
         if (rect.Width < 2 || rect.Height < 2) return;
         var mode = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = new GraphicsPath();
-        path.AddRoundedRectangle(new Rectangle(rect.X, rect.Y, rect.Width - 1, rect.Height - 1),
-            new Size(Math.Min(radius, rect.Width / 2), Math.Min(radius, rect.Height / 2)));
+        using var path = RoundedPath(new Rectangle(rect.X,rect.Y,rect.Width-1,rect.Height-1),radius);
         using var fill = new SolidBrush(color);
         g.FillPath(fill, path);
         if (outline.HasValue)
@@ -147,7 +155,7 @@ sealed class DashboardButton : Button
         int unit = Math.Max(3, DeviceDpi / 24);
         var box = ClientRectangle;
         box.Inflate(-1, -1);
-        DashboardStyle.Round(g, box, 2*unit, bg);
+        DashboardStyle.Round(g,box,LogicalToDeviceUnits(8),bg);
         if (Focused && ShowFocusCues)
         {
             using var cue = new SolidBrush(primary ? ink : Style.Accent);
@@ -155,6 +163,11 @@ sealed class DashboardButton : Button
         }
 
         var flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+        if (Kind == ButtonKind.Preset)
+        {
+            DrawNumber(g, Text, Font, ClientRectangle, ink);
+            return;
+        }
         if (nav)
         {
             flags |= TextFormatFlags.NoPrefix;
@@ -197,6 +210,24 @@ sealed class DashboardButton : Button
         }
         TextRenderer.DrawText(g, Text, Font, box, ink, flags);
     }
+
+    // Center the actual digit outlines, excluding the font's overhang and
+    // descender space. The read-only FPS value uses the same alignment.
+    public static void DrawNumber(Graphics g, string text, Font font, Rectangle bounds, Color ink)
+    {
+        using var path = new GraphicsPath();
+        using var format = StringFormat.GenericTypographic;
+        path.AddString(text,font.FontFamily,(int)font.Style,font.SizeInPoints*g.DpiY/72f,
+            PointF.Empty,format);
+        RectangleF digits = path.GetBounds();
+        var state = g.Save();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TranslateTransform(bounds.Left+(bounds.Width-digits.Width)/2-digits.Left,
+            bounds.Top+(bounds.Height-digits.Height)/2-digits.Top);
+        using var fill = new SolidBrush(ink);
+        g.FillPath(fill,path);
+        g.Restore(state);
+    }
 }
 
 // Keep the native list, selection model, keyboard navigation and accessibility.
@@ -237,7 +268,7 @@ sealed class DashboardCombo : ComboBox
         var rect = Rectangle.Inflate(ClientRectangle, -1, -1);
         int pad = LogicalToDeviceUnits(10);
         Color bg = Enabled && ClientRectangle.Contains(PointToClient(MousePosition)) ? Style.Secondary : Style.Surface;
-        DashboardStyle.Round(g, rect, LogicalToDeviceUnits(7), bg, Focused ? Style.Accent : null);
+        DashboardStyle.Round(g, rect, LogicalToDeviceUnits(8), bg, Focused ? Style.Accent : null);
         rect.X += pad;
         rect.Width -= pad*4;
         TextRenderer.DrawText(g, Text, Font, rect, Enabled ? Style.Ink : Style.Muted,
@@ -258,16 +289,58 @@ sealed class DashboardCombo : ComboBox
 
 sealed class DashboardMenu(DashboardStyle style) : ToolStripProfessionalRenderer
 {
+    public static void Shape(ToolStripDropDown menu)
+    {
+        void UpdateCorners()
+        {
+            if (menu.Width < 2 || menu.Height < 2 || menu.IsDisposed) return;
+            using var path = DashboardStyle.RoundedPath(menu.ClientRectangle,menu.LogicalToDeviceUnits(12));
+            menu.Region = new Region(path);
+        }
+        menu.SizeChanged += (_,_) => UpdateCorners();
+        menu.Opened += (_,_) => UpdateCorners();
+        menu.DpiChangedAfterParent += (_,_) => UpdateCorners();
+    }
+
     protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(style.Canvas);
+    protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
     {
+        var menu = e.ToolStrip;
+        if (menu.Width < 2 || menu.Height < 2) return;
+        using var path = DashboardStyle.RoundedPath(new Rectangle(0,0,menu.Width-1,menu.Height-1),menu.LogicalToDeviceUnits(12));
         using var pen = new Pen(style.Line);
-        e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width-1, e.ToolStrip.Height-1);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.DrawPath(pen,path);
     }
+
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
-        if (e.Item.Selected)
-            DashboardStyle.Round(e.Graphics, Rectangle.Inflate(new Rectangle(Point.Empty, e.Item.Size), -3, -1), 5, style.Secondary);
+        if (!e.Item.Selected) return;
+        int inset = e.ToolStrip.LogicalToDeviceUnits(4);
+        DashboardStyle.Round(e.Graphics,Rectangle.Inflate(new Rectangle(Point.Empty,e.Item.Size),-inset,-1),
+            e.ToolStrip.LogicalToDeviceUnits(8),style.Secondary);
+    }
+
+    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+    {
+        float x = e.ImageRectangle.Left+e.ImageRectangle.Width/2f, y = e.Item.Height/2f;
+        float unit = e.ToolStrip.DeviceDpi/96f;
+        using var pen = new Pen(style.Accent,2*unit) {
+            StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round
+        };
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.DrawLines(pen,new PointF[] {
+            new(x-5*unit,y), new(x-1.5f*unit,y+3.5f*unit), new(x+5*unit,y-4*unit)
+        });
+    }
+
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+    {
+        int inset = e.ToolStrip.LogicalToDeviceUnits(10);
+        using var pen = new Pen(style.Line);
+        e.Graphics.DrawLine(pen,inset,e.Item.Height/2,e.Item.Width-inset,e.Item.Height/2);
     }
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
     {
@@ -300,24 +373,72 @@ sealed class DashboardCheck : CheckBox
         DoubleBuffered = true;
     }
 
+    float position, from;
+    long started;
+    bool pressed;
+    internal float Position => position;
+
+    internal void BeginSlide(long now)
+    {
+        from = position;
+        started = now;
+    }
+
+    internal bool AdvanceSlide(long now, bool finish = false)
+    {
+        float t = finish ? 1 : Math.Clamp((now-started)/190f,0,1);
+        float ease = 1-(1-t)*(1-t)*(1-t);
+        float target = Checked ? 1 : 0;
+        position = t == 1 ? target : from+(target-from)*ease;
+        Invalidate();
+        return t < 1;
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        pressed = e.Button == MouseButtons.Left;
+        Invalidate();
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        pressed = false;
+        Invalidate();
+        base.OnMouseCaptureChanged(e);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.Clear(Style.Canvas);
-        int size = LogicalToDeviceUnits(18);
-        float left = Width - size*1.5f - 2, cy = Height/2f;
+        float unit = DeviceDpi/96f;
+        const int travel = 18;
+        float left = Width-32*unit, cy = Height/2f;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        Color color = Checked ? Style.Primary : DashboardStyle.Blend(Style.Darkness,0x758398,0x56637A);
-        if (!Enabled) color = Checked ? DashboardStyle.Blend(Style.Darkness,0x7A97D2,0x416599) : Style.Line;
-        using var track = new Pen(color,size) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        g.DrawLine(track,left,cy,left+size,cy);
-        float radius = size*.36f;
-        float progress = ThemeSwitch ? (float)Style.Darkness : Checked ? 1 : 0;
-        float cx = left+progress*size;
-        g.FillEllipse(Brushes.White,cx-radius,cy-radius,2*radius,2*radius);
+        Color off = Enabled ? DashboardStyle.Blend(Style.Darkness,0x758398,0x56637A) : Style.Line;
+        Color on = Enabled ? Style.Primary : DashboardStyle.Blend(Style.Darkness,0x7A97D2,0x416599);
+        Color color = DashboardStyle.Blend(position,off.ToArgb(),on.ToArgb());
+        using var track = new Pen(color,20*unit) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(track,left,cy,left+travel*unit,cy);
+
+        // The thumb lengthens through the middle and settles back to a circle.
+        // Both ends stay inside the track even if the user reverses mid-slide.
+        float stretch = pressed ? 3 : 4*position*(1-position)*4;
+        float start = left+position*(travel-stretch)*unit;
+        using var thumb = new Pen(Color.White,14*unit) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        if (stretch > .1f) g.DrawLine(thumb,start,cy,start+stretch*unit,cy);
+        else g.FillEllipse(Brushes.White,start-7*unit,cy-7*unit,14*unit,14*unit);
+        if (Focused && ShowFocusCues)
+        {
+            using var ring = DashboardStyle.RoundedPath(new Rectangle(Width-LogicalToDeviceUnits(45),
+                (Height-LogicalToDeviceUnits(26))/2,LogicalToDeviceUnits(44),LogicalToDeviceUnits(26)),LogicalToDeviceUnits(13));
+            using var pen = new Pen(Style.Accent,2*unit);
+            g.DrawPath(pen,ring);
+        }
 
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis;
-        int width = Width-size*2-LogicalToDeviceUnits(12);
+        int width = Width-LogicalToDeviceUnits(52);
         int h = LogicalToDeviceUnits(23);
         var area = new Rectangle(0,0,width,Height);
         if (Detail.Length > 0)
@@ -331,7 +452,6 @@ sealed class DashboardCheck : CheckBox
         if (ThemeSwitch) flags |= TextFormatFlags.Right;
         TextRenderer.DrawText(g,Text,Font,area,Enabled ? Style.Ink : Style.Muted,
             flags | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
-        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g,area,Style.Ink,Style.Canvas);
     }
 }
 

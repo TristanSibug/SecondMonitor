@@ -60,6 +60,48 @@ partial class MainForm
         bitmap.Save(System.IO.Path.Combine(directory,name+".png"),System.Drawing.Imaging.ImageFormat.Png);
     }
 
+    static void CheckSwitchMotion()
+    {
+        using var toggle = new DashboardCheck { Checked = true };
+        toggle.BeginSlide(100);
+        Check(toggle.AdvanceSlide(150) && toggle.Position > 0 && toggle.Position < 1,
+            "Switch interpolates while the actual value changes immediately");
+        float inFlight = toggle.Position;
+        toggle.Checked = false;
+        toggle.BeginSlide(150);
+        toggle.AdvanceSlide(150);
+        Check(toggle.Position == inFlight && !toggle.Checked, "Reversing a switch starts at its visible position");
+        Check(toggle.AdvanceSlide(220) && toggle.Position > 0 && toggle.Position < inFlight,
+            "Reversed switch eases back");
+        Check(!toggle.AdvanceSlide(340) && toggle.Position == 0, "Switch animation finishes");
+        toggle.Checked = true;
+        Check(!toggle.AdvanceSlide(341,finish:true) && toggle.Position == 1, "Reduced motion snaps to the checked state");
+    }
+
+    static void CheckRoundedMenu(ToolStripDropDown menu)
+    {
+        Check(menu.Region != null && !menu.Region.IsVisible(0,0) &&
+            menu.Region.IsVisible(menu.Width/2,menu.Height/2), "Menu region clips only the rounded corners");
+    }
+
+    static void CheckDigitCenter(Control field)
+    {
+        using var image = new Bitmap(field.Width,field.Height);
+        field.DrawToBitmap(image,field.ClientRectangle);
+        int margin = field.LogicalToDeviceUnits(6);
+        var ink = new Rectangle();
+        int background = image.GetPixel(margin,image.Height/2).R;
+        for (int x=margin;x<image.Width-margin;x++)
+        for (int y=margin;y<image.Height-margin;y++)
+        {
+            if (Math.Abs(image.GetPixel(x,y).R-background)<35) continue;
+            var pixel = new Rectangle(x,y,1,1);
+            ink = ink.IsEmpty ? pixel : Rectangle.Union(ink,pixel);
+        }
+        Check(!ink.IsEmpty && Math.Abs(ink.Left+ink.Right-image.Width)<=2 &&
+            Math.Abs(ink.Top+ink.Bottom-image.Height)<=2, $"Centered FPS digits in {field.Text} at {ink}");
+    }
+
     [STAThread]
     static void Main()
     {
@@ -74,6 +116,7 @@ partial class MainForm
             new DesktopMonitor { Attached = true, Bounds = new Rectangle(1920,0,1920,1080) }
         });
         form.Show();
+        CheckSwitchMotion();
         Check(MatchesStartupExe("\"C:\\Program Files\\Second Monitor\\SecondMonitor.exe\"", @"c:\Program Files\Second Monitor\SecondMonitor.exe")
             && !MatchesStartupExe(@"C:\Downloads\SecondMonitor-1.5.3.exe", StartupExe),
             "Windows startup distinguishes the current app from an older portable build");
@@ -104,6 +147,7 @@ partial class MainForm
         form.settings.TabletSerial = "usb0003";
         form.settings.TabletModel = "My tablet";
         menu.Show(form.tools,Point.Empty);
+        CheckRoundedMenu(menu);
         var choices = form.devicesMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
         Check(choices.Select(c => c.Text).SequenceEqual(new[]{"Automatic • one tablet only",
             "SM-T805 • 0001", "Pixel Tablet • 0002", "My tablet • 0003 (offline)"}) &&
@@ -114,6 +158,7 @@ partial class MainForm
         foreach (var group in groups)
         {
             group.ShowDropDown();
+            CheckRoundedMenu(group.DropDown);
             Check(group.DropDown.Visible && group.DropDown.Renderer == menu.Renderer,group.Text+" flyout opens with the menu theme");
             group.HideDropDown();
         }
@@ -122,6 +167,8 @@ partial class MainForm
         Check(diagnostics[3].Enabled && !diagnostics[2].Enabled && !diagnostics[0].Enabled && !string.IsNullOrEmpty(diagnostics[0].AccessibleDescription),
             "Diagnostics remain available while the stopped benchmark explains why it is disabled");
         var labels = Descendants(form.advanced).OfType<Label>().ToArray();
+        Check(((DashboardCheck)form.showFpsCheck).Position == 1 && ((DashboardCheck)form.dark).Position == 1,
+            "Loading saved switches before showing the window needs no animation");
         var inputs = Descendants(form.advanced).Where(c => c is ComboBox or NumericUpDown or CheckBox).ToArray();
         Check(labels.Length >= 9 && labels.All(l => l.Enabled && l.ForeColor == (l == form.audioHint ? DashboardStyle.Dark.Muted : DashboardStyle.Dark.Ink)),
             "Dark streaming keeps every advanced label and heading legible");
@@ -138,6 +185,12 @@ partial class MainForm
         foreach (int width in new[]{ 584, 770, 952, 992, 1250 })
         {
             form.ClientSize = form.LogicalToDeviceUnits(new Size(width,600));
+            form.SelectPage(Page.Overview);
+            CheckDigitCenter(form.fpsBox.Parent);
+            foreach (var preset in form.rates) CheckDigitCenter(preset);
+            var label = form.fieldLabels[form.fpsBox];
+            Check(label.PreferredSize.Width <= label.Width && label.PreferredSize.Height <= label.Height,
+                "Frame rate label fits on one line");
             foreach (Page page in Enum.GetValues<Page>())
             {
                 form.tabs[(int)page].PerformClick();
@@ -252,6 +305,10 @@ partial class MainForm
             form.Preview(page.ToString());
         }
         form.SelectPage(Page.Overview);
+        var edit = form.fpsBox.Controls.OfType<TextBoxBase>().Single();
+        int center = form.fpsBox.Left+edit.Left+edit.Width/2;
+        Check(form.fpsBox.TextAlign == HorizontalAlignment.Center &&
+            Math.Abs(center-form.fpsBox.Parent.Width/2) <= form.D(2),"Editable FPS number balances the spin buttons");
         form.rates[0].PerformClick();
         Check(form.fpsBox.Value==30 && form.rates[0].Selected,"Preset sets the frame rate");
         form.fpsBox.Value = 55;

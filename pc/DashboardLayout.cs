@@ -104,12 +104,12 @@ partial class MainForm
         basic.SetBounds(0,mapHeight+pad,left,D(220));
         lockedNotice.SetBounds(left-D(186),D(10),D(170),D(28));
         int end = left-pad;
-        int label = D(122);
+        int label = D(104);
         refreshButton.SetBounds(end-D(78),D(46),D(78),D(34));
         applyResButton.SetBounds(refreshButton.Left,D(89),D(78),D(34));
         Field(monitorBox,D(46),label,refreshButton.Left-D(6));
         Field(resolutionBox,D(89),label,applyResButton.Left-D(6));
-        Field(fpsBox,D(132),label,end,76);
+        Field(fpsBox,D(132),label,end,86);
         Field(quality,D(175),label,end);
         int gap = D(5);
         int chip = Math.Min(D(50),(end-fpsBox.Parent.Right-4*gap)/4);
