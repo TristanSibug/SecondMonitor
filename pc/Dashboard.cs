@@ -269,7 +269,7 @@ partial class MainForm
                 return;
             }
             if (action.StartsWith("Streaming")) { await Benchmark(); return; }
-            CommandResult Adb(string args) => AdbDiscovery.Shared.Run(args, appClosing.Token, 10000);
+            CommandResult Adb(string args) => AdbDiscovery.Shared.Run(args, appClosing.Token, 10000, settings.TabletSerial);
             TabletInfo t = await Task.Run(() => TabletInfo.Read(Adb,settings.TabletSerial));
             if (IsDisposed || isRunningNow || changingMonitor) return;
             ShowTablet(t);

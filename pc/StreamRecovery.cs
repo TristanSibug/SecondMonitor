@@ -4,6 +4,26 @@ using System;
 sealed class StreamRecovery
 {
     int failures;
+    long? lastAccessLoss;
+
+    public static bool LostDesktop(string line) =>
+        line.Contains("ddagrab", StringComparison.OrdinalIgnoreCase) &&
+        (line.Contains("887a0026", StringComparison.OrdinalIgnoreCase) ||
+         line.Contains("DXGI_ERROR_ACCESS_LOST", StringComparison.OrdinalIgnoreCase));
+
+    public int ReconnectDelay(bool started, bool accessLost, long nowMs)
+    {
+        if (!accessLost) return Delay(started);
+
+        // Windows invalidates desktop duplication when switching desktops.
+        // Give it time to settle. Brief video between two rapid losses does
+        // not mean GPU capture recovered.
+        bool repeated = lastAccessLoss.HasValue && nowMs - lastAccessLoss.Value < 10000;
+        lastAccessLoss = nowMs;
+        if (repeated) failures = Math.Max(failures, 1);
+        return Math.Max(500, Delay(started && !repeated));
+    }
+
     public int Delay(bool started)
     {
         if (started) { failures = 0; return 0; }

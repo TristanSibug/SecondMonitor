@@ -305,7 +305,7 @@ class StreamSession : IStreamSession
         serial = null;
         state = "none";
 
-        CommandResult result = AdbDiscovery.Shared.Run("devices", stop.Token);
+        CommandResult result = AdbDiscovery.Shared.Run("devices", stop.Token, preferred: settings.TabletSerial);
         if (running && !result.Cancelled) usb.Latest = result;
         string text = result.Success ? result.Output : null;
         if (text == null)
@@ -314,8 +314,10 @@ class StreamSession : IStreamSession
             return;
         }
 
-        serial = TabletInfo.Select(TabletInfo.Devices(text),settings.TabletSerial);
+        var devices = TabletInfo.Devices(text);
+        serial = TabletInfo.Select(devices,settings.TabletSerial);
         if (serial != null) state = "device";
+        else if (devices.Length > 1 && string.IsNullOrEmpty(settings.TabletSerial)) state = "multiple";
         else if (text.Contains("\tunauthorized")) state = "unauthorized";
         else if (text.Contains("\toffline")) state = "offline";
     }
@@ -361,7 +363,11 @@ class StreamSession : IStreamSession
                     currentClient?.Close();
                 }
                 lastSerial = null; deviceSerial = null;
-                if (state != lastState && state == "unauthorized")
+                if (state != lastState && state == "multiple")
+                    WriteLog("Multiple tablets detected. Choose one in Tablet and tools.");
+                else if (state != lastState && state == "none")
+                    WriteLog("Waiting for the tablet over USB. If it stays missing, unlock it and reconnect the cable.");
+                else if (state != lastState && state == "unauthorized")
                     WriteLog("Tablet connected: tap Allow for USB debugging on its screen.");
                 else if (state != lastState && state == "offline")
                     WriteLog("Tablet is offline. Unlock it and reconnect the USB cable.");
@@ -441,7 +447,7 @@ class StreamSession : IStreamSession
     int maxBitrate;
     readonly RateControl rate = new();
     long skippedCaptures;
-    volatile bool delivered;
+    volatile bool delivered, desktopLost;
     long lastSent;
 
     void ListenLoop(TcpListener myListener)
@@ -475,7 +481,7 @@ class StreamSession : IStreamSession
                 WriteLog("Tablet connected!");
                 SetStatus("Tablet connected - starting stream...");
                 Interlocked.Exchange(ref skippedCaptures,0);
-                delivered = false;
+                delivered = desktopLost = false;
 
                 try
                 {
@@ -494,7 +500,8 @@ class StreamSession : IStreamSession
                 }
 
                 if (!running) break;
-                int delay = recovery.Delay(delivered || monitorMissing);
+                int delay = recovery.ReconnectDelay(delivered || monitorMissing,
+                    desktopLost && !monitorMissing, Environment.TickCount64);
                 string fallback = recovery.Fallback(settings);
                 if (fallback != null) WriteLog("Retrying with " + fallback + " for this run only.");
                 if (delay > 0) stop.Token.WaitHandle.WaitOne(delay);
@@ -827,6 +834,13 @@ class StreamSession : IStreamSession
             string line;
             while ((line = ffmpeg.StandardError.ReadLine()) != null)
             {
+                if (StreamRecovery.LostDesktop(line))
+                {
+                    lock (resources)
+                    {
+                        if (currentFfmpeg == ffmpeg) desktopLost = true;
+                    }
+                }
                 WriteLog("[ffmpeg] " + line);
             }
         }

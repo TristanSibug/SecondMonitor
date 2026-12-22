@@ -67,7 +67,7 @@ partial class MainForm
         string previous = statusLabel.Text;
         TabletInfo InspectTablet()
         {
-            CommandResult Adb(string args) => AdbDiscovery.Shared.Run(args, token);
+            CommandResult Adb(string args) => AdbDiscovery.Shared.Run(args, token, preferred: trial.TabletSerial);
             var result = Adb("devices");
             token.ThrowIfCancellationRequested();
             var detected = TabletInfo.Devices(result.Output);

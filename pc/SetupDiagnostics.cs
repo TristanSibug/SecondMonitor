@@ -8,7 +8,7 @@ static class SetupDiagnostics
     {
         if (ShutdownGuard.IsShuttingDown) return;
         execute ??= (file, arguments, timeout) => file == "adb"
-            ? AdbDiscovery.Shared.Run(arguments, default, timeout)
+            ? AdbDiscovery.Shared.Run(arguments, default, timeout, settings.TabletSerial)
             : CommandRunner.Run(ToolFinder.Find(file), arguments, timeout);
         log("[setup] Checking prerequisites...");
         log(monitorAvailable ? "[setup] OK  Selected monitor is available." : "[setup] Check  Select an available monitor; press Refresh if needed.");

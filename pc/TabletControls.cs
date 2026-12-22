@@ -160,7 +160,8 @@ partial class MainForm
         try
         {
             var token = appClosing.Token;
-            CommandResult Adb(string cmd) => AdbDiscovery.Shared.Run(cmd, token);
+            string selected = settings.TabletSerial;
+            CommandResult Adb(string cmd) => AdbDiscovery.Shared.Run(cmd, token, preferred: selected);
             var result = engine.CurrentSession != null ? usb.Latest : await Task.Run(() => Adb("devices -l"));
             if (result == null || result.Cancelled || generation != usb.Generation) return;
             if (isRunningNow && result == lastSeen && Environment.TickCount64 < nextInfo) return;
@@ -186,6 +187,7 @@ partial class MainForm
             adbFailure = null;
             string notice = AdbDiscovery.Shared.ServerNotice;
             if (notice != "" && lastServerNotice != notice) AppendLog(notice);
+            if (notice == "" && !string.IsNullOrEmpty(lastServerNotice)) AppendLog("Switched back to the default ADB server.");
             lastServerNotice = notice;
             deviceModels = TabletInfo.DeviceModels(result.Output);
             var detected = deviceModels.Keys.ToArray();

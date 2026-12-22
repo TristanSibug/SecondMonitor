@@ -510,6 +510,7 @@ sharing any third-party binaries.
 |---|---|
 | Windows still shows the old controls | Choose **Exit** in the tray, then open the new EXE directly. If startup fails, check `%LOCALAPPDATA%\SecondMonitor\startup-error.txt`. |
 | A window is stuck on the tablet after streaming stops | Click **Disconnect monitor** to move it back to an active display. |
+| The tablet says “Waiting for Windows PC” after sleep | Unlock both devices and open **Activity log**. If “Tablet detected” never appears, reconnect the USB cable and run **Check setup**. Accept the USB debugging prompt if it appears. |
 | The tablet stays on “Reconnecting” after sleep | Unlock both devices and allow up to 30 seconds for Windows to restore the display. If video doesn’t return, stop streaming, click **Refresh**, select the same display and choose **Connect monitor** or **Start streaming**. |
 | The display comes back in the wrong place | Arrange it in Windows Display settings while Second Monitor is open, then disconnect and reconnect it. |
 | The monitor won’t connect | Check the DisplayConfig error in the Activity log. Confirm Windows sees the monitor, click **Refresh** and select it again. |

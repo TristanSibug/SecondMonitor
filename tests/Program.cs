@@ -418,6 +418,27 @@ Test("fallback and bounded retries keep user choices intact", () =>
     Check(recovery.Fallback(run)!=null && run.Encoder=="libx264","encoder fallback");
     Check(original.GpuCapture && original.Encoder=="h264_amf" && recovery.Delay(true)==0,"defaults changed");
 });
+Test("GPU access loss retries isolated desktop changes and respects session-only fallback", () =>
+{
+    const string line = "[Parsed_ddagrab_0 @ 00000181a137f000] AcquireNextFrame failed: 887a0026";
+    Check(StreamRecovery.LostDesktop(line) && StreamRecovery.LostDesktop("ddagrab: DXGI_ERROR_ACCESS_LOST"),"missed access loss");
+    Check(!StreamRecovery.LostDesktop("ddagrab: other error") && !StreamRecovery.LostDesktop("encoder 887a0026"),"unrelated error counted");
+    foreach (bool allow in new[]{false,true})
+    {
+        var recovery = new StreamRecovery();
+        var saved = new AppSettings { GpuCapture=true, AutoFallback=allow, Encoder="libx264" };
+        var run = saved.Copy();
+        foreach (long now in new long[]{0, 90000, 120000})
+        {
+            Check(recovery.ReconnectDelay(true,true,now)==500,"isolated loss should let the desktop settle");
+            Check(recovery.Fallback(run)==null && run.GpuCapture,"switched after isolated loss");
+        }
+        Check(recovery.ReconnectDelay(true,true,123000)>=1000,"brief video masked repeated losses");
+        Check((recovery.Fallback(run)=="Standard capture")==allow && run.GpuCapture==!allow,"ignored preference");
+        Check(saved.GpuCapture && run.Encoder=="libx264","modified saved capture or encoder");
+        Check(recovery.ReconnectDelay(true,false,124000)==0,"ordinary reconnect delayed");
+    }
+});
 Test("atomic settings backup and damaged file recovery", () =>
 {
     var dir = Directory.CreateTempSubdirectory();
@@ -673,6 +694,71 @@ Test("ADB respects explicit server settings, authorization, cancellation and non
         var adb = new AdbDiscovery((command,timeout,token)=> { calls++; return sample.Item3; },sample.Item2);
         adb.Run(sample.Item1,default);
         Check(calls==1 && adb.ServerNotice=="","unexpected server change or repeated command");
+    }
+});
+Test("after wake a responsive but empty alternate ADB server gives way to the selected tablet", () =>
+{
+    const string header = "List of devices attached\r\n";
+    foreach (string listing in new[]{"devices","devices -l"})
+    {
+        long now=0;
+        var calls = new List<string>();
+        var adb = new AdbDiscovery((command,timeout,token) => {
+            calls.Add(command);
+            if (calls.Count==1) return new CommandResult { Started=true, ExitCode=1, Output="protocol fault" };
+            if (command.StartsWith("-P ")) return new CommandResult { Started=true, ExitCode=0, Output=header };
+            if (command==listing)
+            {
+                Check(timeout<=2000, "long background probe");
+                string serial = now<5000 ? "other" : "chosen";
+                string detail = listing=="devices" ? "" : " model:Tablet transport_id:2";
+                return new CommandResult { Started=true, ExitCode=0, Output=header+serial+"\tdevice"+detail+"\r\n" };
+            }
+            return new CommandResult { Started=true, ExitCode=0 };
+        },true,()=>now);
+        CommandResult Poll() => adb.Run(listing,default,preferred:"chosen");
+        Check(Poll().Output==header && adb.ServerNotice.Contains("15037"),"missed alternate route");
+        Check(Poll().Output==header && adb.ServerNotice.Contains("15037"),"switched for a different tablet");
+        now=4999;
+        Check(Poll().Output==header && calls.Count==5,"probed on every poll");
+        now=5000;
+        Check(TabletInfo.DeviceModels(Poll().Output).ContainsKey("chosen") && adb.ServerNotice=="","stuck on alternate after resume");
+        const string reverse = "-s chosen reverse tcp:7777 tcp:8888";
+        adb.Run(reverse,default);
+        Check(calls.Count==8 && calls.Last()==reverse,"tunnel sent to old server or repeated");
+    }
+});
+Test("automatic discovery recovers after an empty scan but preserves USB authorization prompts", () =>
+{
+    foreach (string row in new[]{"","tablet\tunauthorized","tablet\toffline","tablet\tdevice"})
+    {
+        int calls=0;
+        var adb = new AdbDiscovery((command,timeout,token) => {
+            if (++calls==1) return new CommandResult { Started=true, TimedOut=true };
+            return new CommandResult { Started=true, ExitCode=0, Output="List of devices attached\n"+
+                (command.StartsWith("-P ") ? row : "available\tdevice") };
+        }, true);
+        adb.Run("devices",default);
+        var result=adb.Run("devices",default);
+        if (row=="") Check(calls==4 && TabletInfo.Select(TabletInfo.Devices(result.Output),"")=="available","automatic recovery failed");
+        else Check(calls==3 && result.Output.EndsWith(row) && adb.ServerNotice.Contains("15037"),"replaced visible tablet");
+    }
+});
+Test("a failed or cancelled default ADB probe leaves the alternate server usable", () =>
+{
+    foreach (bool cancel in new[]{false,true})
+    {
+        int calls=0;
+        using var stop=new CancellationTokenSource();
+        var adb=new AdbDiscovery((command,timeout,token)=>{
+            if (++calls==1) return new CommandResult { Started=true, TimedOut=true };
+            if (command.StartsWith("-P ")) return new CommandResult { Started=true, ExitCode=0, Output="List of devices attached\n" };
+            if (cancel) stop.Cancel();
+            return new CommandResult { Started=true, TimedOut=!cancel, ExitCode=0, Output="List of devices attached\ntablet\tdevice" };
+        },true);
+        adb.Run("devices",default);
+        var result=adb.Run("devices",stop.Token);
+        Check(result.Cancelled==cancel && (cancel || result.Success) && adb.ServerNotice.Contains("15037"),"probe replaced current route");
     }
 });
 Test("ADB keeps the original error if the alternate server also fails", () =>

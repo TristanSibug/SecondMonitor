@@ -97,6 +97,11 @@ While streaming, put Windows to sleep with the cable connected. Unlock the PC
 and confirm that video and touch return on the original display without a
 manual restart. Repeat with **Pause at Windows display timeout** on and off.
 Stop while the app is restoring the display and verify that it stays stopped.
+If the tablet stays on “Waiting for Windows PC”, record when the Activity log
+first shows the ADB server change (if any), “Tablet detected”, “Tablet connected”
+and the first decoder report. If detection stalls, compare `adb devices` with
+`adb -P 15037 devices` only when the log says the alternate server is in use.
+Check whether the same tablet appears as `device` on either port.
 
 ### Q04 — Soak
 

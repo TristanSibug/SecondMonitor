@@ -57,7 +57,7 @@ partial class MainForm
                 {
                     try
                     {
-                        tablet = TabletInfo.Read(args => AdbDiscovery.Shared.Run(args, token), candidate.TabletSerial);
+                        tablet = TabletInfo.Read(args => AdbDiscovery.Shared.Run(args, token, preferred: candidate.TabletSerial), candidate.TabletSerial);
                     }
                     catch (InvalidOperationException) { /* No unique tablet. Keep the current display mode. */ }
                 }

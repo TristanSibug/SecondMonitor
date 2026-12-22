@@ -867,7 +867,7 @@ partial class MainForm : Form
             var result = await Task.Run(() => {
                 if (automaticSerial != null)
                 {
-                    var list = AdbDiscovery.Shared.Run("devices", token);
+                    var list = AdbDiscovery.Shared.Run("devices", token, preferred: preferred);
                     if (!list.Success || TabletInfo.Select(TabletInfo.Devices(list.Output),preferred) != automaticSerial ||
                         generation != usb.Generation)
                         return (applied:false,detail:"Tablet changed. Skipped automatic resolution change.");

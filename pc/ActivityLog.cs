@@ -41,7 +41,9 @@ sealed class ActivityLog
             Has("GPU capture: could not") || Has("GPU capture filter is unavailable"))
         {
             SuggestCpu = true;
-            hint = "Stop streaming and select Use CPU to try Standard capture with libx264.";
+            hint = StreamRecovery.LostDesktop(message)
+                ? "Windows ended this GPU capture session. If it keeps happening, try Use CPU."
+                : "Stop streaming and select Use CPU to try Standard capture with libx264.";
         }
         string level = error ? "Error" : warning ? "Warning" : "Info";
         if (message.Length > 8000) message = message[..8000]+"…";
