@@ -148,6 +148,8 @@ partial class MainForm
         form.settings.TabletModel = "My tablet";
         menu.Show(form.tools,Point.Empty);
         CheckRoundedMenu(menu);
+        Check(menu.Items.OfType<ToolStripSeparator>().Count()==1 && menu.Items[4] is ToolStripSeparator &&
+            top.All(item=>item.Padding.Vertical >= 22), "One inset separator separates the four commands from the tool groups");
         var choices = form.devicesMenu.DropDownItems.OfType<ToolStripMenuItem>().ToArray();
         Check(choices.Select(c => c.Text).SequenceEqual(new[]{"Automatic • one tablet only",
             "SM-T805 • 0001", "Pixel Tablet • 0002", "My tablet • 0003 (offline)"}) &&
@@ -213,6 +215,22 @@ partial class MainForm
                     }
                 }
             }
+        }
+        form.SelectPage(Page.Startup);
+        Check(Math.Abs(form.knownTablet.Height-form.D(47)) <= 1 && form.connection.DividerY == 0,
+            "Compact options have room and a single display group has no internal divider");
+        foreach (int darkness in new[]{0,1})
+        {
+            form.ApplyTheme(darkness);
+            var card = form.tabletPower;
+            using var image = new Bitmap(card.Width,card.Height);
+            card.DrawToBitmap(image,card.ClientRectangle);
+            int y = card.DividerY;
+            Check(y > form.closeTabletCheck.Bottom && y < form.knownTablet.Top &&
+                image.GetPixel(card.Width/2,y).ToArgb()==form.style.Line.ToArgb() &&
+                image.GetPixel(form.D(8),y).ToArgb()==form.style.Canvas.ToArgb() &&
+                image.GetPixel(card.Width/2,y+1).ToArgb()==form.style.Canvas.ToArgb(),
+                $"Inset hairline between tablet groups in theme {darkness}");
         }
         form.ClientSize = form.LogicalToDeviceUnits(new Size(592,590));
         form.SelectPage(Page.Overview);

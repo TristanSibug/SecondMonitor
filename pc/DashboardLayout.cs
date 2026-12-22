@@ -134,23 +134,33 @@ partial class MainForm
         int right = wide ? width-pad-left : width;
         DashboardCard first = page == Page.Video ? video : page == Page.Input ? input : startup;
         DashboardCard second = page == Page.Video ? streaming : page == Page.Input ? audio : tabletPower;
-        int height = D(376);
+        const int compactRow = 47, groupGap = 4, heading = 46, bottom = 12;
+        int powerHeight = D(heading+4*compactRow+groupGap+bottom);
+        int connectionHeight = D(heading+2*compactRow+bottom);
+        int height = page == Page.Startup ? powerHeight+pad+connectionHeight : D(376);
         first.SetBounds(0,0,left,height);
         int x = wide ? left+pad : 0, y = wide ? 0 : height+pad;
-        second.SetBounds(x,y,right,page == Page.Startup ? D(216) : height);
-        if (page == Page.Startup) connection.SetBounds(x,second.Bottom+pad,right,D(144));
+        second.SetBounds(x,y,right,page == Page.Startup ? powerHeight : height);
 
-        void Switches(Panel card, int step)
+        void Switches(DashboardCard card, int step, CheckBox newGroup = null)
         {
-            int row = 0;
+            int top = heading;
             foreach (var option in card.Controls.OfType<DashboardCheck>())
-                option.SetBounds(pad,D(46+row++*step),card.Width-2*pad,D(step));
+            {
+                if (option == newGroup)
+                {
+                    card.DividerY = D(top+groupGap/2);
+                    top += groupGap;
+                }
+                // Scale both edges so adjacent rows never overlap at fractional DPI.
+                option.SetBounds(pad,D(top),card.Width-2*pad,D(top+step)-D(top));
+                top += step;
+            }
         }
-        Switches(first,78);
-        Switches(second,page == Page.Startup ? 40 : 78);
         switch (page)
         {
             case Page.Video:
+                Switches(streaming,78,fallback);
                 // Full-width dropdowns keep the encoder and capture names readable.
                 int i = 0;
                 foreach (var field in new[]{encoderBox,captureBox})
@@ -165,6 +175,8 @@ partial class MainForm
                 Field(gpuOutputBox,D(320),left-D(142),left-pad,110);
                 break;
             case Page.Input:
+                Switches(input,78,keyboard);
+                Switches(audio,78);
                 Field(audioVolume,D(128),right-D(142),right-pad,110);
                 volumeSlider.SetBounds(pad,D(166),right-2*pad,D(26));
                 Field(audioDelay,D(204),right-D(142),right-pad,110);
@@ -172,7 +184,10 @@ partial class MainForm
                 audioHint.SetBounds(pad,D(274),right-2*pad,D(90));
                 break;
             case Page.Startup:
-                Switches(connection,40);
+                connection.SetBounds(x,second.Bottom+pad,right,connectionHeight);
+                Switches(startup,89,startInTrayCheck);
+                Switches(tabletPower,compactRow,knownTablet);
+                Switches(connection,compactRow);
                 break;
         }
         return page == Page.Startup ? connection.Bottom : second.Bottom;

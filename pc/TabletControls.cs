@@ -45,6 +45,7 @@ partial class MainForm
     void BuildMenu()
     {
         var menu = tools.ContextMenuStrip;
+        var rowPadding = new Padding(12);
         void AddActions(ToolStripDropDown target, params string[] actions)
         {
             foreach (string action in actions)
@@ -53,13 +54,13 @@ partial class MainForm
             target.ShowItemToolTips = true;
             target.Padding = new Padding(4,6,4,6);
             foreach (var item in target.Items.OfType<ToolStripMenuItem>())
-                item.Padding = new Padding(12,8,12,8);
+                item.Padding = rowPadding;
             AddMenuHints(target);
             target.Opening += (_,_) => UpdateToolItems(target);
         }
         void AddGroup(string name, params string[] actions)
         {
-            var group = new ToolStripMenuItem(name) { Padding = new Padding(12,8,12,8) };
+            var group = new ToolStripMenuItem(name) { Padding = rowPadding };
             menu.Items.Add(group);
             var flyout = (ToolStripDropDownMenu)group.DropDown;
             flyout.ShowImageMargin = false;
@@ -73,7 +74,7 @@ partial class MainForm
         choicesMenu.Padding = new Padding(4,6,4,6);
         DashboardMenu.Shape(choicesMenu);
         AddActions(menu,"Identify tablet","Match tablet resolution","Install bundled APK…");
-        menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,4,8,4) });
+        menu.Items.Add(new ToolStripSeparator { Margin = new Padding(8,0,8,0) });
         AddGroup("Touch tools","Test Windows touch","Calibrate touch…","Reset touch calibration…");
         AddGroup("Device profiles","Save device profile","Load device profile","Manage profiles…");
         AddGroup("Tests and diagnostics","Streaming benchmark…","Test live stream (15 s)…","Stream details…","Export diagnostics…");
@@ -89,7 +90,7 @@ partial class MainForm
                 if (serial == settings.TabletSerial && string.IsNullOrEmpty(model)) model = settings.TabletModel;
                 string label = TabletInfo.MenuLabel(serial, model, choices, devices.Contains(serial));
                 var entry = new ToolStripMenuItem(label.Replace("&", "&&")) {
-                    Checked = settings.TabletSerial == serial, Padding = new Padding(10,8,10,8)
+                    Checked = settings.TabletSerial == serial, Padding = rowPadding
                 };
                 entry.Click += (_,_) => {
                     if (isRunningNow || working) return;

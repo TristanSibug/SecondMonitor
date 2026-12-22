@@ -80,6 +80,8 @@ sealed class DashboardCard : Panel
 {
     public DashboardStyle Style = DashboardStyle.Light;
 
+    internal int DividerY;
+
     public DashboardCard(string title)
     {
         DoubleBuffered = true;
@@ -97,6 +99,12 @@ sealed class DashboardCard : Panel
     {
         e.Graphics.Clear(Style.Page);
         DashboardStyle.Round(e.Graphics,ClientRectangle,LogicalToDeviceUnits(12),Style.Canvas);
+        if (DividerY > 0)
+        {
+            int inset = LogicalToDeviceUnits(16);
+            using var line = new Pen(Style.Line);
+            e.Graphics.DrawLine(line,inset,DividerY,Width-inset-1,DividerY);
+        }
     }
 }
 
@@ -443,11 +451,14 @@ sealed class DashboardCheck : CheckBox
         var area = new Rectangle(0,0,width,Height);
         if (Detail.Length > 0)
         {
-            area.Y = LogicalToDeviceUnits(10);
-            area.Height = h;
             using var small = new Font("Segoe UI",9);
-            var detail = new Rectangle(0,area.Bottom+LogicalToDeviceUnits(2),width,Height-area.Bottom-LogicalToDeviceUnits(4));
-            TextRenderer.DrawText(g,Detail,small,detail,Style.Muted,flags | TextFormatFlags.WordBreak);
+            var wrap = flags | TextFormatFlags.WordBreak;
+            int gap = LogicalToDeviceUnits(2);
+            int detailHeight = TextRenderer.MeasureText(g,Detail,small,new Size(width,Height),wrap).Height;
+            area.Y = Math.Max(0,(Height-h-gap-detailHeight)/2);
+            area.Height = h;
+            int top = area.Bottom+gap;
+            TextRenderer.DrawText(g,Detail,small,new Rectangle(0,top,width,Height-top),Style.Muted,wrap);
         }
         if (ThemeSwitch) flags |= TextFormatFlags.Right;
         TextRenderer.DrawText(g,Text,Font,area,Enabled ? Style.Ink : Style.Muted,
