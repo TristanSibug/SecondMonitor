@@ -334,7 +334,7 @@ h3 { margin: 0; font-size: 1.05rem; line-height: 1.35; }
 
 .setup {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   align-items: center;
   gap: clamp(2rem, 6vw, 6rem);
   padding-block: clamp(3rem, 6vw, 5.5rem);
@@ -356,14 +356,14 @@ h3 { margin: 0; font-size: 1.05rem; line-height: 1.35; }
 .app-figure {
   container-type: inline-size;
   width: 100%;
-  max-inline-size: 28rem;
+  max-inline-size: 39rem;
   justify-self: center;
   scroll-margin-block: 1rem;
 }
 
 .preview-options:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.25rem;
   margin-block-end: 1rem;
   padding: 0.25rem;
@@ -372,8 +372,14 @@ h3 { margin: 0; font-size: 1.05rem; line-height: 1.35; }
   background: #122d24;
 }
 
-@container (min-width: 22rem) {
-  .preview-options:not([hidden]) { grid-template-columns: 1fr 1fr 1.25fr 1.8fr; }
+.preview-options button { grid-column: span 2; }
+.preview-options button:nth-child(-n+2) { grid-column: span 3; }
+
+@container (min-width: 26rem) {
+  .preview-options:not([hidden]) {
+    display: flex;
+  }
+  .preview-options button { flex: 1 0 auto; }
 }
 
 .preview-options button {
@@ -398,7 +404,6 @@ h3 { margin: 0; font-size: 1.05rem; line-height: 1.35; }
 .preview-link { display: block; text-decoration: none; }
 .preview-link img {
   inline-size: 100%;
-  aspect-ratio: 594 / 622;
   border-radius: 0.45rem;
   box-shadow: 0 0.75rem 2rem #101d1866;
 }

@@ -33,22 +33,46 @@ const features = Array.from(featureDemo.children, (article) => {
 });
 
 let selectedIndex = 0;
+const visibleFraction = 0.65;
+const observer = 'IntersectionObserver' in window
+  ? new IntersectionObserver(updatePlayback, { threshold: [0, visibleFraction] })
+  : null;
 
-function selectFeature(index, animate = true) {
+function updatePlayback(entries) {
+  const { scene } = features[selectedIndex];
+  if (document.hidden || !motion.matches) return;
+  for (const entry of entries) {
+    if (entry.target !== scene) continue;
+    // Wait for the illustration itself, then only reset after a full exit.
+    if (!entry.isIntersecting) scene.classList.remove('is-playing');
+    else if (entry.intersectionRatio >= visibleFraction) scene.classList.add('is-playing');
+  }
+}
+
+function preparePlayback(replay = false) {
+  const { scene } = features[selectedIndex];
+  observer?.disconnect();
+  scene.classList.remove('is-playing');
+  if (!motion.matches || document.hidden) return;
+  if (observer) {
+    observer.observe(scene);
+  } else if (replay) {
+    // Without visibility detection, only animate on an explicit tab selection.
+    void scene.offsetWidth;
+    scene.classList.add('is-playing');
+  }
+}
+
+function selectFeature(index, replay = true) {
   selectedIndex = index;
   for (const [position, feature] of features.entries()) {
     const selected = position === index;
     feature.tab.setAttribute('aria-selected', String(selected));
     feature.tab.tabIndex = selected ? 0 : -1;
     feature.panel.hidden = !selected;
-    feature.scene.classList.remove('is-playing');
+    if (!selected) feature.scene.classList.remove('is-playing');
   }
-  if (animate && motion.matches) {
-    const { scene } = features[index];
-    // Apply the reset before replaying an already selected tab.
-    void scene.offsetWidth;
-    scene.classList.add('is-playing');
-  }
+  preparePlayback(replay);
 }
 
 for (const [index, feature] of features.entries()) {
@@ -77,10 +101,10 @@ tabList.addEventListener('focusout', (event) => {
   }
 });
 
-motion.addEventListener('change', () => {
-  for (const { scene } of features) scene.classList.remove('is-playing');
-});
+motion.addEventListener('change', () => preparePlayback());
+document.addEventListener('visibilitychange', () => preparePlayback());
 
-selectFeature(0, false);
 featureDemo.classList.add('demo-enhanced');
+if (observer) featureDemo.classList.add('demo-observed');
 featureDemo.replaceChildren(tabList, ...features.map(({ panel }) => panel));
+selectFeature(0, false);

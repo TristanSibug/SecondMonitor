@@ -259,6 +259,15 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Hold the opening frame while the scene is still scrolling into view. */
+  .demo-observed [data-mode="extend"]:not(.is-playing) .demo-notes {
+    transform: var(--notes-on-laptop);
+  }
+
+  .demo-observed .demo-scene:not(.is-playing) :is(.demo-finger, .demo-restored) {
+    opacity: 0;
+  }
+
   [data-mode="extend"].is-playing .demo-notes {
     animation: demo-extend 1.35s ease-in-out both;
   }

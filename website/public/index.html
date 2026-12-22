@@ -111,7 +111,7 @@
           <ol class="steps">
             <li><div><h3>Connect the tablet</h3><p>Enable USB debugging, connect a USB data cable, and tap <strong>Allow</strong> on the tablet to authorize your PC.</p></div></li>
             <li><div><h3>Run the Windows installer</h3><p>On the last page, select <strong>Install or update the tablet app over USB</strong>. The installer includes both apps.</p></div></li>
-            <li><div><h3>Start streaming</h3><p>Select the virtual display in Second Monitor. Choose <strong>Connect monitor</strong>, or <strong>Start streaming</strong> if the display is already connected.</p></div></li>
+            <li><div><h3>Start streaming</h3><p>On <strong>Overview</strong>, select the virtual display. Choose <strong>Connect monitor</strong>, or <strong>Start streaming</strong> if the display is already connected.</p></div></li>
           </ol>
           <div class="actions">
             <a class="button" href="downloads/">Get the installer <span aria-hidden="true">↓</span></a>
@@ -120,19 +120,20 @@
         </div>
         <figure class="app-figure" id="screenshots">
           <div class="preview-options" role="group" aria-label="Windows screenshots" hidden>
-            <button type="button" data-image="windows-light" data-alt="Light theme with the tablet connected and the extended display selected.">Light</button>
-            <button type="button" data-image="windows-dark" data-alt="Dark theme with the display layout and streaming controls.">Dark</button>
-            <button type="button" data-image="advanced-settings" data-alt="Advanced settings for video capture, streaming, touch and startup.">Settings</button>
-            <button type="button" data-image="live-performance" data-alt="Tablet audio controls and a live comparison of PC and tablet frame rates.">Performance</button>
+            <button type="button" data-image="overview" data-alt="Overview with the tablet above the main display and a summary of the current stream.">Overview</button>
+            <button type="button" data-image="tablet-tools-dark" data-alt="Tablet and tools in dark mode with touch calibration, device profiles and diagnostics.">Tools</button>
+            <button type="button" data-image="video-encoding" data-alt="Video and encoding settings with GPU capture, libx264 and an 8000 kbit/s bitrate.">Video</button>
+            <button type="button" data-image="input-audio" data-alt="Input and audio settings for touch gestures, keyboard input, volume and audio delay.">Input &amp; audio</button>
+            <button type="button" data-image="startup-system" data-alt="Startup and system settings for the tray, tablet power and automatic reconnection.">Startup</button>
           </div>
-          <a class="preview-link" href="assets/windows-light.png">
-            <img src="assets/windows-light.png" width="594" height="622" loading="lazy" alt="Light theme with the tablet connected and the extended display selected.">
+          <a class="preview-link" href="assets/overview.png">
+            <img src="assets/overview.png" width="994" height="684" loading="lazy" alt="Overview with the tablet above the main display and a summary of the current stream.">
             <span>View full size <svg class="link-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M5 4h7v7"/></svg></span>
           </a>
           <noscript>
-            <p class="preview-files"><a href="assets/windows-dark.png">Dark theme</a> · <a href="assets/advanced-settings.png">Settings</a> · <a href="assets/live-performance.png">Performance</a></p>
+            <p class="preview-files"><a href="assets/tablet-tools-dark.png">Tablet and tools</a> · <a href="assets/video-encoding.png">Video &amp; Encoding</a> · <a href="assets/input-audio.png">Input &amp; Audio</a> · <a href="assets/startup-system.png">Startup &amp; System</a></p>
           </noscript>
-          <figcaption>Windows app · v1.6.0</figcaption>
+          <figcaption>Windows app · v1.7.0</figcaption>
         </figure>
       </div>
     </section>
@@ -149,11 +150,11 @@
         </details>
         <details>
           <summary>Can it reconnect automatically?</summary>
-          <p>In <strong>Advanced settings</strong>, enable <strong>Reconnect saved monitor on launch</strong> to restore your display. Enable <strong>Stream on launch</strong> as well if you want video to start automatically.</p>
+          <p>In <strong>Startup &amp; System</strong>, enable <strong>Reconnect saved monitor on launch</strong> to restore your display. Enable <strong>Stream on launch</strong> as well if you want video to start automatically.</p>
         </details>
         <details>
           <summary>Can I hear PC audio on the tablet?</summary>
-          <p>Yes. Update both apps, then enable <strong>Play PC audio on tablet</strong> in <a href="setup/#controls">Advanced settings</a>. Audio also keeps playing on your PC.</p>
+          <p>Yes. With Android app v1.2, stop streaming and turn on <strong>Play PC audio on tablet</strong> under <a href="setup/#controls">Input &amp; Audio</a>. Start streaming again to hear sound on both devices.</p>
         </details>
         <details>
           <summary>Can I connect wirelessly?</summary>
